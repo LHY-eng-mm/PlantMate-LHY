@@ -1,0 +1,17 @@
+.page{min-height:100vh;background:#f4f8f5;padding:24rpx}
+.form-card{background:#fff;border-radius:24rpx;padding:28rpx}
+.field{margin-bottom:24rpx}
+.species-field{position:relative;z-index:2}
+.label{font-size:24rpx;color:#4a5c52;margin-bottom:10rpx;font-weight:700}
+.required{color:#e67858}
+.input{background:#f4f8f5;border-radius:16rpx;padding:20rpx;font-size:26rpx}
+.photo-picker{width:160rpx;height:160rpx;border-radius:20rpx;overflow:hidden;background:#f4f8f5;border:2rpx dashed #b7ddc4}
+.photo-preview{width:100%;height:100%}
+.photo-placeholder{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8rpx;font-size:20rpx;color:#648073}
+.camera{font-size:44rpx;line-height:1;color:#38a871}
+.species-panel{position:absolute;left:0;right:0;top:142rpx;max-height:360rpx;overflow-y:auto;background:#fff;border-radius:16rpx;box-shadow:0 12rpx 30rpx rgba(40,82,61,.16);border:2rpx solid #dcece0}
+.species-option{padding:18rpx 20rpx;border-bottom:1rpx solid #edf3ee;font-size:25rpx;color:#254d39}
+.species-option:last-child{border-bottom:0}.species-option text{display:block;margin-top:4rpx;font-size:19rpx;color:#91a198}.species-empty{padding:24rpx;text-align:center;font-size:22rpx;color:#91a198}
+.tip{font-size:22rpx;color:#7a8a82;line-height:1.6;background:#eaf7cf;border-radius:16rpx;padding:18rpx;margin-bottom:24rpx}
+.light-tip{color:#547146;background:#eff9d6}
+.submit{background:linear-gradient(135deg,#38a871,#24704f)!important;color:#fff!important;border-radius:99rpx;font-weight:800}

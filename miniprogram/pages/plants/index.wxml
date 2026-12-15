@@ -1,0 +1,26 @@
+<view class="page">
+  <view class="title">我的植物 🌿</view>
+  <view class="subtitle">记录每一盆植物的成长与养护</view>
+  <view class="card plant-item-lg" wx:for="{{plants}}" wx:key="id">
+    <image class="plant-photo-lg" src="{{item.photo}}" mode="aspectFill" data-id="{{item.id}}" bindtap="changePhoto"/>
+    <view class="plant-body">
+      <view class="plant-name-lg">{{item.nickname}}</view>
+      <view class="muted">{{item.species_name}} · {{item.location_name}}</view>
+      <view class="muted small">已养护 {{item.care_days}} 天 · 添加于 {{item.created_date}}</view>
+      <view class="plant-actions">
+        <view class="plan-btn" data-id="{{item.id}}" data-name="{{item.nickname}}" bindtap="viewPlan">查看养护计划</view>
+        <view class="remove-btn" data-id="{{item.id}}" data-name="{{item.nickname}}" bindtap="remove">移除</view>
+        <view class="personal-btn {{item.personalized_care?'active':''}}" data-id="{{item.id}}" data-name="{{item.nickname}}" data-enabled="{{item.personalized_care}}" bindtap="personalCare">{{item.personalized_care?'取消个性化养护':'个性化养护'}}</view>
+      </view>
+    </view>
+  </view>
+  <view wx:if="{{!plants.length}}" class="card empty">
+    <view class="empty-icon">🌱</view>
+    <view>还没有植物档案</view>
+    <view class="muted">可从推荐页选择植物，或点击右下角"＋"手动添加</view>
+  </view>
+  <view class="fab-group">
+    <view class="fab add" bindtap="goAdd"><text class="fab-icon">＋</text><text class="fab-label">添加</text></view>
+    <view class="fab ai" bindtap="goAssistant"><text class="fab-icon">🤖</text><text class="fab-label">助手</text></view>
+  </view>
+</view>

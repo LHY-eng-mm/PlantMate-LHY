@@ -1,0 +1,21 @@
+<view class="page">
+  <view class="chat-head"><view class="chat-title">养护助手</view><view class="history-trigger" bindtap="toggleHistory">历史会话</view></view>
+  <scroll-view scroll-y class="chat-area">
+    <view class="msg {{item.role}}" wx:for="{{messages}}" wx:key="index">
+      <view class="bubble">{{item.text}}</view>
+    </view>
+  </scroll-view>
+  <view class="input-bar">
+    <input class="input" placeholder="问问养护问题，比如叶子黄了怎么办" value="{{input}}" bindinput="onInput" confirm-type="send" bindconfirm="send"/>
+    <button class="send-btn" loading="{{sending}}" bindtap="send">发送</button>
+  </view>
+  <view wx:if="{{historyVisible}}" class="history-mask" bindtap="toggleHistory"></view>
+  <view class="history-panel {{historyVisible?'show':''}}">
+    <view class="history-top"><text>历史聊天</text><view class="new-chat" bindtap="newConversation">＋ 新对话</view></view>
+    <view wx:if="{{!conversations.length}}" class="history-empty">暂无历史聊天</view>
+    <view class="conversation" wx:for="{{conversations}}" wx:key="id" data-id="{{item.id}}" bindtap="openConversation">
+      <view class="conversation-title">{{item.title}}</view>
+      <text class="conversation-delete" data-id="{{item.id}}" catchtap="deleteConversation">删除</text>
+    </view>
+  </view>
+</view>

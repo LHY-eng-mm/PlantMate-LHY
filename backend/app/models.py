@@ -1,0 +1,199 @@
+from datetime import date, datetime
+from decimal import Decimal
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, JSON, Numeric, String, Text, func
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from .core.database import Base
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    openid: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    nickname: Mapped[str] = mapped_column(String(64), default="微信用户")
+    avatar_url: Mapped[str | None] = mapped_column(String(512))
+    status: Mapped[str] = mapped_column(String(24), default="active")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class PlantSpecies(Base):
+    __tablename__ = "plant_species"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    common_name: Mapped[str] = mapped_column(String(80), index=True)
+    scientific_name: Mapped[str] = mapped_column(String(160))
+    family_name: Mapped[str | None] = mapped_column(String(100))
+    difficulty: Mapped[str] = mapped_column(String(20))
+    light_level: Mapped[str] = mapped_column(String(30))
+    water_interval_min_days: Mapped[int] = mapped_column(Integer)
+    water_interval_max_days: Mapped[int] = mapped_column(Integer)
+    temperature_min: Mapped[int] = mapped_column(Integer)
+    temperature_max: Mapped[int] = mapped_column(Integer)
+    pet_safe: Mapped[bool] = mapped_column(Boolean, default=False)
+    toxicity_note: Mapped[str | None] = mapped_column(String(255))
+    care_summary: Mapped[str] = mapped_column(Text)
+    source_url: Mapped[str | None] = mapped_column(String(512))
+    status: Mapped[str] = mapped_column(String(20), default="published")
+
+
+class UserPlant(Base):
+    __tablename__ = "user_plants"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    species_id: Mapped[int | None] = mapped_column(ForeignKey("plant_species.id"), nullable=True)
+    custom_species_name: Mapped[str | None] = mapped_column(String(80))
+    nickname: Mapped[str] = mapped_column(String(80))
+    location_name: Mapped[str] = mapped_column(String(80))
+    acquired_on: Mapped[date | None] = mapped_column(Date)
+    health_status: Mapped[str] = mapped_column(String(24), default="healthy")
+    photo_url: Mapped[str | None] = mapped_column(String(512))
+    reminder_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    species: Mapped[PlantSpecies | None] = relationship()
+
+
+class CareTask(Base):
+    __tablename__ = "care_tasks"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_plant_id: Mapped[int] = mapped_column(ForeignKey("user_plants.id"), index=True)
+    care_type: Mapped[str] = mapped_column(String(24))
+    scheduled_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    status: Mapped[str] = mapped_column(String(24), default="pending")
+    note: Mapped[str | None] = mapped_column(String(255))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class PersonalizedCarePlan(Base):
+    __tablename__ = "personalized_care_plans"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_plant_id: Mapped[int] = mapped_column(ForeignKey("user_plants.id"), unique=True, index=True)
+    watering_days: Mapped[int | None] = mapped_column(Integer)
+    fertilizing_days: Mapped[int | None] = mapped_column(Integer)
+    pruning_days: Mapped[int | None] = mapped_column(Integer)
+    repotting_days: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class AIConversation(Base):
+    __tablename__ = "ai_conversations"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    title: Mapped[str] = mapped_column(String(120), default="新的养护咨询")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class AIConversationMessage(Base):
+    __tablename__ = "ai_conversation_messages"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[int] = mapped_column(ForeignKey("ai_conversations.id"), index=True)
+    role: Mapped[str] = mapped_column(String(16))
+    content: Mapped[str] = mapped_column(Text)
+    source: Mapped[str | None] = mapped_column(String(24))
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class RecommendationProfile(Base):
+    __tablename__ = "recommendation_profiles"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True, index=True)
+    answers: Mapped[dict] = mapped_column(JSON)
+    result_species_ids: Mapped[list] = mapped_column(JSON)
+    completed_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class QuestionnaireQuestion(Base):
+    __tablename__ = "questionnaire_questions"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    title: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str | None] = mapped_column(String(255))
+    icon: Mapped[str] = mapped_column(String(16), default="🌱")
+    weight: Mapped[Decimal] = mapped_column(Numeric(6, 4), default=Decimal("0.1000"))
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class QuestionnaireOption(Base):
+    __tablename__ = "questionnaire_options"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    question_id: Mapped[int] = mapped_column(ForeignKey("questionnaire_questions.id"), index=True)
+    code: Mapped[str] = mapped_column(String(64))
+    label: Mapped[str] = mapped_column(String(120))
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    # 新题目的动态得分：{"植物ID": 分数}。既有十题继续使用成熟的内置匹配公式。
+    plant_scores: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class RecommendationAlgorithmConfig(Base):
+    __tablename__ = "recommendation_algorithm_config"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    parameters: Mapped[dict] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class EnvironmentProfile(Base):
+    __tablename__ = "user_environment_answers"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True, index=True)
+    room: Mapped[str] = mapped_column(String(20))
+    light: Mapped[str] = mapped_column(String(20))
+    direct_sun: Mapped[str] = mapped_column(String(20))
+    ventilation: Mapped[str] = mapped_column(String(20))
+    experience: Mapped[str] = mapped_column(String(20))
+    care_time: Mapped[str] = mapped_column(String(20))
+    watering: Mapped[str] = mapped_column(String(20))
+    has_pet: Mapped[bool] = mapped_column(Boolean, default=False)
+    temperature: Mapped[str] = mapped_column(String(20))
+    preference: Mapped[str] = mapped_column(String(20))
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class SavedRecommendation(Base):
+    __tablename__ = "saved_recommendations"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    species_id: Mapped[int] = mapped_column(ForeignKey("plant_species.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    species: Mapped[PlantSpecies] = relationship()
+
+
+class PlantRecommendationCard(Base):
+    __tablename__ = "plant_recommendation_cards"
+    species_id: Mapped[int] = mapped_column(ForeignKey("plant_species.id"), primary_key=True)
+    subtitle: Mapped[str] = mapped_column(String(120))
+    badge: Mapped[str] = mapped_column(String(40))
+    intro: Mapped[str] = mapped_column(Text)
+    light_care: Mapped[str] = mapped_column(Text)
+    water_care: Mapped[str] = mapped_column(Text)
+    temperature_care: Mapped[str] = mapped_column(Text)
+    fertilizer_care: Mapped[str] = mapped_column(Text)
+    pruning_care: Mapped[str] = mapped_column(Text)
+    tip: Mapped[str] = mapped_column(Text)
+    image_key: Mapped[str] = mapped_column(String(80), default="plant-default")
+    theme_code: Mapped[str] = mapped_column(String(24), default="forest")
+    recommendation_stars: Mapped[int] = mapped_column(Integer, default=4)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class AdminUser(Base):
+    __tablename__ = "admin_users"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    display_name: Mapped[str] = mapped_column(String(64))
+    role_code: Mapped[str] = mapped_column(String(40), default="super_admin")
+    status: Mapped[str] = mapped_column(String(20), default="active")
+
+
+class NotificationSetting(Base):
+    __tablename__ = "notification_settings"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True, index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    subscribed: Mapped[bool] = mapped_column(Boolean, default=False)
+    start_time: Mapped[str] = mapped_column(String(5), default="09:00")
+    end_time: Mapped[str] = mapped_column(String(5), default="21:00")
+    advance_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

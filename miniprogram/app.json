@@ -1,0 +1,56 @@
+{
+  "pages": [
+    "pages/home/index",
+    "pages/login/index",
+    "pages/questionnaire/index",
+    "pages/environment/index",
+    "pages/plant-detail/index",
+    "pages/recommend/index",
+    "pages/plants/index",
+    "pages/add-plant/index",
+    "pages/ai-assistant/index",
+    "pages/reminder-settings/index",
+    "pages/care-plan/index",
+    "pages/personal-care/index",
+    "pages/edit-profile/index",
+    "pages/profile/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "PlantMate",
+    "navigationBarBackgroundColor": "#F7FBF8",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#F4F7F5"
+  },
+  "tabBar": {
+    "color": "#8A9791",
+    "selectedColor": "#287856",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "white",
+    "list": [
+      {
+        "pagePath": "pages/home/index",
+        "text": "首页",
+        "iconPath": "assets/nav/home.png",
+        "selectedIconPath": "assets/nav/home-active.png"
+      },
+      {
+        "pagePath": "pages/recommend/index",
+        "text": "推荐",
+        "iconPath": "assets/nav/sparkle.png",
+        "selectedIconPath": "assets/nav/sparkle-active.png"
+      },
+      {
+        "pagePath": "pages/plants/index",
+        "text": "我的植物",
+        "iconPath": "assets/nav/plant.png",
+        "selectedIconPath": "assets/nav/plant-active.png"
+      },
+      {
+        "pagePath": "pages/profile/index",
+        "text": "我的",
+        "iconPath": "assets/nav/profile.png",
+        "selectedIconPath": "assets/nav/profile-active.png"
+      }
+    ]
+  }
+}

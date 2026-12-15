@@ -1,0 +1,11 @@
+<view wx:if="{{loading}}" class="loading">🌿 正在加载植物资料…</view>
+<view wx:elif="{{card}}" class="detail-page theme-{{card.theme_code}}">
+  <view class="cover"><image src="{{image}}" mode="aspectFill"/><view class="cover-badge">{{card.badge}}</view></view>
+  <view class="detail-card"><view class="name">{{card.plant.common_name}}</view><view class="latin">{{card.plant.scientific_name}}</view><view class="subtitle">{{card.subtitle}}</view><view class="intro">{{card.intro}}</view><view class="facts"><view>☀️ {{card.plant.light_level}}</view><view>💧 {{card.plant.water_interval_min_days}}–{{card.plant.water_interval_max_days}} 天</view><view>🌡️ {{card.plant.temperature_min}}–{{card.plant.temperature_max}}℃</view></view></view>
+  <view class="detail-card"><view class="section-title">日常养护指南</view><view class="care"><text>☀️ 光照</text><view>{{card.care_details.light}}</view></view><view class="care"><text>💧 浇水</text><view>{{card.care_details.water}}</view></view><view class="care"><text>🌡️ 温度</text><view>{{card.care_details.temperature}}</view></view><view class="care"><text>🧴 施肥</text><view>{{card.care_details.fertilizer}}</view></view><view class="care"><text>✂️ 修剪</text><view>{{card.care_details.pruning}}</view></view><view class="tip">💡 {{card.care_details.tip}}</view></view>
+  <view class="bottom-space"></view>
+  <view class="bottom-action">
+    <button class="toggle {{saved?'remove':''}}" loading="{{changing}}" bindtap="toggleSaved">{{saved?'取消导入推荐':'一键导入到首页'}}</button>
+    <button class="own-btn {{owned?'owned':''}}" disabled="{{owned}}" loading="{{adding}}" bindtap="addToMyPlants">{{owned?'已添加到我的植物':'添加到我的植物'}}</button>
+  </view>
+</view>

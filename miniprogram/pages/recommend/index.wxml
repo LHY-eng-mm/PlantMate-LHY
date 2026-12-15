@@ -1,0 +1,35 @@
+<view class="recommend-page">
+  <view class="header"><view><view class="eyebrow">PLANT MATCH</view><view class="title">为你找到的植物搭子</view><view class="subtitle">结合你的 10 项生活习惯精心筛选</view></view><view class="badge">{{current+1}} / {{cards.length||5}}</view></view>
+  <view wx:if="{{loading}}" class="loading">🌿 正在加载专属推荐…</view>
+  <view wx:elif="{{!cards.length}}" class="empty-state"><view class="big">🔮</view><view class="empty-title">还没有专属推荐</view><view class="subtitle">花一分钟回答 10 个问题，发现最适合你的植物</view><button class="primary" bindtap="quiz">开始测评</button></view>
+  <swiper wx:else class="card-swiper" current="{{current}}" bindchange="change" previous-margin="24rpx" next-margin="24rpx">
+    <swiper-item wx:for="{{cards}}" wx:key="plant.id">
+      <scroll-view scroll-y class="plant-card theme-{{item.theme_code}}">
+        <view class="photo-wrap" data-id="{{item.plant.id}}" bindtap="openDetail"><image src="{{item.image}}" mode="aspectFill"/><view class="score">🌿 推荐指数 {{item.score}}%</view><view class="pet" wx:if="{{item.plant.pet_safe}}">🐾 宠物友好</view></view>
+        <view class="content">
+          <view class="name-row"><view><view class="plant-name">{{item.plant.common_name}}</view><view class="latin">{{item.plant.scientific_name}}</view></view><view class="difficulty">{{item.badge}}</view></view>
+          <view class="card-subtitle">{{item.subtitle}}</view>
+          <view class="stars"><text class="lit">★</text><text wx:if="{{item.recommendation_stars>=2}}" class="lit">★</text><text wx:if="{{item.recommendation_stars>=3}}" class="lit">★</text><text wx:if="{{item.recommendation_stars>=4}}" class="lit">★</text><text wx:if="{{item.recommendation_stars>=5}}" class="lit">★</text></view>
+          <view class="intro">{{item.intro}}</view>
+          <view class="reason-box"><view class="reason-title">✨ 为什么适合你</view><view class="reason" wx:for="{{item.reasons}}" wx:for-item="reason" wx:key="*this">✓ {{reason}}</view></view>
+          <view class="care-title">养护细则</view>
+          <view class="care"><view class="care-icon sun">☀️</view><view><text>光照</text><view>{{item.care_details.light}}</view></view></view>
+          <view class="care"><view class="care-icon water">💧</view><view><text>浇水</text><view>{{item.care_details.water}}</view></view></view>
+          <view class="care"><view class="care-icon temp">🌡️</view><view><text>温度</text><view>{{item.care_details.temperature}}</view></view></view>
+          <view class="care"><view class="care-icon fertilizer">🧴</view><view><text>施肥</text><view>{{item.care_details.fertilizer}}</view></view></view>
+          <view class="care"><view class="care-icon prune">✂️</view><view><text>修剪</text><view>{{item.care_details.pruning}}</view></view></view>
+          <view class="tip">💡 <text>养护小贴士：</text>{{item.care_details.tip}}</view>
+          <view class="card-bottom-space"></view>
+        </view>
+      </scroll-view>
+    </swiper-item>
+  </swiper>
+  <view wx:if="{{cards.length}}" class="dots"><view wx:for="{{cards}}" wx:key="plant.id" class="dot {{index===current?'active':''}}"></view></view>
+  <view wx:if="{{cards.length}}" class="again" bindtap="quiz">重新测评</view>
+
+  <view wx:if="{{cards.length}}" class="bottom-space"></view>
+  <view wx:if="{{cards.length}}" class="bottom-action">
+    <button class="toggle {{cards[current].saved?'remove':''}}" loading="{{changingId===cards[current].plant.id}}" data-id="{{cards[current].plant.id}}" bindtap="toggleSaved">{{cards[current].saved?'取消导入推荐':'一键导入到首页'}}</button>
+    <button class="own-btn {{cards[current].owned?'owned':''}}" disabled="{{cards[current].owned}}" loading="{{adding}}" bindtap="addToMyPlants">{{cards[current].owned?'已添加到我的植物':'添加到我的植物'}}</button>
+  </view>
+</view>

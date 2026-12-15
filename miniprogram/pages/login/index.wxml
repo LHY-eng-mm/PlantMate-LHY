@@ -1,0 +1,43 @@
+<view class="login-page">
+  <view class="hero">
+    <view class="brand-mark">
+      <text>🌿</text>
+    </view>
+    <view class="title">PlantMate</view>
+    <view class="subtitle">让每一盆绿意，都被温柔照顾</view>
+  </view>
+
+  <view class="features">
+    <view class="feature-item"><text class="feature-icon">✨</text><text>10 秒测评，找到最适合你家的植物</text></view>
+    <view class="feature-item"><text class="feature-icon">💧</text><text>按植物习性自动生成浇水施肥计划</text></view>
+    <view class="feature-item"><text class="feature-icon">🔔</text><text>任务到期提醒，再也不会忘记养护</text></view>
+  </view>
+
+  <view class="agreement" bindtap="toggle">
+    <view class="checkbox {{agreed?'checked':''}}"></view>
+    <text>我已阅读并同意《用户协议》与《隐私政策》</text>
+  </view>
+
+  <button class="login-btn" loading="{{loading}}" bindtap="openSheet">微信授权登录</button>
+
+  <view wx:if="{{sheetVisible}}" class="mask" bindtap="closeSheet"></view>
+  <view class="sheet {{sheetVisible?'show':''}}">
+    <view class="sheet-handle"></view>
+    <view class="sheet-heading">
+      <view class="sheet-title">完善你的资料</view>
+      <view class="sheet-sub">用于创建专属植物养护档案</view>
+    </view>
+    <view class="profile-form">
+      <button class="avatar-picker" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar">
+        <image class="avatar-preview" src="{{avatarUrl||defaultAvatar}}" mode="aspectFill"/>
+        <view class="avatar-edit">更换</view>
+      </button>
+      <view class="form-main">
+        <view class="field-label">昵称</view>
+        <input class="nickname-input" type="nickname" placeholder="给自己起个好听的昵称" value="{{nickname}}" bindinput="onNicknameInput" maxlength="20"/>
+      </view>
+    </view>
+    <view class="sheet-note">头像和昵称仅用于展示你的个人养护档案</view>
+    <button class="confirm-btn" loading="{{loading}}" bindtap="login">完成并登录</button>
+  </view>
+</view>

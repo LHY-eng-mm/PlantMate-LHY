@@ -1,0 +1,1220 @@
+﻿from datetime import datetime, timedelta
+import time as _time
+from pathlib import Path
+import httpx
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
+from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.orm import Session
+from .core.config import get_settings
+from .core.database import SessionLocal, get_db
+from .core.security import create_token, verify_password
+from .dependencies import current_admin, current_user
+from .models import (AIConversation, AIConversationMessage, AdminUser, CareTask, EnvironmentProfile, NotificationSetting, PersonalizedCarePlan, PlantRecommendationCard,
+                     PlantSpecies, QuestionnaireOption, QuestionnaireQuestion, RecommendationAlgorithmConfig, RecommendationProfile, SavedRecommendation, User, UserPlant)
+from .schemas import (AdminLoginIn, AskAIIn, AskAIOut, DevLoginIn, EnvironmentProfileOut, NotificationSettingIn,
+                      NotificationSettingOut, PlantOut, PlantReminderIn, QuestionnaireIn, RecommendationCard,
+                      RecommendationStatusOut, SubscribeAckIn, TaskGroupOut, TaskItem, TaskOut, TaskPostponeIn,
+                      TaskSkipIn, TokenOut, UserOut, UserPlantCreate, UserPlantOut, UserUpdateIn, WechatLoginIn,
+                      PersonalizedCarePlanIn, PersonalizedCarePlanOut, AIConversationOut, AIConversationMessageOut, PlantAdminIn, PlantAdminOut)
+
+router = APIRouter(prefix="/api/v1")
+
+
+@router.get("/health")
+def health(db: Session = Depends(get_db)):
+    db.execute(select(1)); return {"status": "ok", "database": "mysql"}
+
+
+@router.post("/auth/dev-login", response_model=TokenOut)
+def dev_login(data: DevLoginIn, db: Session = Depends(get_db)):
+    if not get_settings().wechat_mock_login: raise HTTPException(404, "开发登录已关闭")
+    user = db.scalar(select(User).where(User.openid == "dev-openid-001"))
+    if not user:
+        user = User(openid="dev-openid-001", nickname=data.nickname); db.add(user); db.commit(); db.refresh(user)
+    return TokenOut(access_token=create_token(str(user.id), "user"), user_id=user.id, is_new_user=False)
+
+
+@router.post("/auth/wechat-login", response_model=TokenOut)
+async def wechat_login(data: WechatLoginIn, db: Session = Depends(get_db)):
+    settings = get_settings()
+    if not settings.wechat_app_id or not settings.wechat_app_secret:
+        raise HTTPException(503, "微信登录尚未配置：请在 .env 填写 WECHAT_APP_ID 和 WECHAT_APP_SECRET")
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.get("https://api.weixin.qq.com/sns/jscode2session", params={
+                "appid": settings.wechat_app_id, "secret": settings.wechat_app_secret,
+                "js_code": data.code, "grant_type": "authorization_code"})
+            response.raise_for_status(); payload = response.json()
+    except (httpx.RequestError, httpx.HTTPStatusError, ValueError):
+        raise HTTPException(502, "连接微信登录服务失败，请稍后重试")
+    openid = payload.get("openid")
+    if not openid:
+        raise HTTPException(401, f"微信登录凭证无效（错误码：{payload.get('errcode', 'unknown')}），请重新登录")
+    user = db.scalar(select(User).where(User.openid == openid))
+    is_new_user = user is None
+    if not user:
+        user = User(openid=openid, nickname=data.nickname or "微信用户", avatar_url=data.avatar_url); db.add(user)
+    else:
+        if data.nickname: user.nickname = data.nickname
+        if data.avatar_url: user.avatar_url = data.avatar_url
+    db.commit(); db.refresh(user)
+    return TokenOut(access_token=create_token(str(user.id), "user"), user_id=user.id, is_new_user=is_new_user)
+
+
+@router.get("/me", response_model=UserOut)
+def me(user: User = Depends(current_user)):
+    return user
+
+
+@router.put("/me", response_model=UserOut)
+def update_me(data: UserUpdateIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if data.nickname: user.nickname = data.nickname
+    if data.avatar_url: user.avatar_url = data.avatar_url
+    db.commit(); db.refresh(user)
+    return user
+
+
+@router.post("/me/avatar", response_model=UserOut)
+async def upload_avatar(file: UploadFile = File(...), user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if file.content_type not in ("image/jpeg", "image/png", "image/jpg"):
+        raise HTTPException(400, "只支持 JPG/PNG 图片")
+    content = await file.read()
+    if len(content) > 3 * 1024 * 1024:
+        raise HTTPException(400, "图片不能超过 3MB")
+    ext = "png" if file.content_type == "image/png" else "jpg"
+    filename = f"avatar_{user.id}_{int(datetime.now().timestamp())}.{ext}"
+    upload_dir = Path(get_settings().upload_dir) / "avatars"
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    (upload_dir / filename).write_bytes(content)
+    user.avatar_url = f"/uploads/avatars/{filename}"
+    db.commit(); db.refresh(user)
+    return user
+
+
+@router.get("/plants", response_model=list[PlantOut])
+def plants(q: str | None = Query(None), db: Session = Depends(get_db)):
+    stmt = select(PlantSpecies).where(PlantSpecies.status == "published")
+    if q: stmt = stmt.where(PlantSpecies.common_name.like(f"%{q}%"))
+    items = list(db.scalars(stmt.order_by(PlantSpecies.id)).all())
+    cards = {card.species_id: card for card in db.scalars(
+        select(PlantRecommendationCard).where(PlantRecommendationCard.species_id.in_([item.id for item in items]))
+    ).all()} if items else {}
+    return [PlantOut.model_validate(item).model_copy(update={
+        "light_care": cards[item.id].light_care if item.id in cards else None
+    }) for item in items]
+
+
+@router.get("/plants/{plant_id}", response_model=PlantOut)
+def plant_detail(plant_id: int, db: Session = Depends(get_db)):
+    item = db.get(PlantSpecies, plant_id)
+    if not item or item.status != "published": raise HTTPException(404, "植物不存在")
+    return item
+
+
+@router.get("/plants/{plant_id}/recommendation-card", response_model=RecommendationCard)
+def plant_recommendation_card(plant_id: int, db: Session = Depends(get_db)):
+    plant = db.get(PlantSpecies, plant_id)
+    if not plant or plant.status != "published": raise HTTPException(404, "植物不存在")
+    content = db.get(PlantRecommendationCard, plant_id)
+    return _card(90, plant, ["来自 PlantMate 植物知识库"], False, content)
+
+
+_IMAGE_MAP = {1: "pothos", 2: "spider", 5: "monstera", 8: "money-tree"}
+
+
+def _build_user_plant_out(db: Session, p: UserPlant) -> UserPlantOut:
+    species_name = None
+    image_key = "plant-default"
+    water_interval_min_days = None
+    water_interval_max_days = None
+    fertilizer_frequency = "生长期每 3–4 周施一次薄肥，秋冬减少或暂停"
+    personal_plan = db.scalar(select(PersonalizedCarePlan).where(PersonalizedCarePlan.user_plant_id == p.id))
+    if p.species_id:
+        species = db.get(PlantSpecies, p.species_id)
+        if species:
+            species_name = species.common_name
+            water_interval_min_days = species.water_interval_min_days
+            water_interval_max_days = species.water_interval_max_days
+            content = db.get(PlantRecommendationCard, p.species_id)
+            image_key = content.image_key if content else _IMAGE_MAP.get(p.species_id, "plant-default")
+            if species.family_name in ("Cactaceae", "Crassulaceae", "Asphodelaceae"):
+                fertilizer_frequency = "春夏每 4–6 周施一次低浓度肥，休眠期暂停"
+    species_name = species_name or p.custom_species_name or "自定义植物"
+    care_days = max(0, (datetime.now().date() - p.created_at.date()).days)
+    return UserPlantOut(
+        id=p.id, species_id=p.species_id, species_name=species_name, nickname=p.nickname,
+        location_name=p.location_name, acquired_on=p.acquired_on, health_status=p.health_status,
+        archived=p.archived, created_at=p.created_at, photo_url=p.photo_url, image_key=image_key,
+        reminder_enabled=p.reminder_enabled, care_days=care_days,
+        water_interval_min_days=water_interval_min_days, water_interval_max_days=water_interval_max_days,
+        fertilizer_frequency=fertilizer_frequency,
+        personalized_care=personal_plan is not None,
+    )
+
+
+@router.get("/me/plants", response_model=list[UserPlantOut])
+def my_plants(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    items = list(db.scalars(
+        select(UserPlant).where(UserPlant.user_id == user.id, UserPlant.archived == False)
+        .order_by(UserPlant.created_at.desc())
+    ).all())
+    return [_build_user_plant_out(db, p) for p in items]
+
+
+@router.get("/me/plants/{plant_id}/tasks", response_model=list[TaskItem])
+def plant_tasks(plant_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    plant = db.scalar(select(UserPlant).where(UserPlant.id == plant_id, UserPlant.user_id == user.id))
+    if not plant: raise HTTPException(404, "植物不存在")
+    tasks = list(db.scalars(
+        select(CareTask).where(CareTask.user_plant_id == plant_id, CareTask.status != "cancelled").order_by(CareTask.scheduled_at)
+    ).all())
+    return [TaskItem.model_validate(t) for t in tasks]
+
+
+@router.put("/me/plants/{plant_id}/reminder", response_model=UserPlantOut)
+def update_plant_reminder(plant_id: int, data: PlantReminderIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    plant = db.scalar(select(UserPlant).where(UserPlant.id == plant_id, UserPlant.user_id == user.id))
+    if not plant: raise HTTPException(404, "植物不存在")
+    plant.reminder_enabled = data.reminder_enabled
+    db.commit(); db.refresh(plant)
+    return _build_user_plant_out(db, plant)
+
+
+@router.get("/me/plants/{plant_id}/personal-care", response_model=PersonalizedCarePlanOut)
+def get_personal_care(plant_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    plant = db.scalar(select(UserPlant).where(UserPlant.id == plant_id, UserPlant.user_id == user.id))
+    if not plant: raise HTTPException(404, "植物不存在")
+    plan = db.scalar(select(PersonalizedCarePlan).where(PersonalizedCarePlan.user_plant_id == plant_id))
+    if not plan: return PersonalizedCarePlanOut(enabled=False)
+    return PersonalizedCarePlanOut(enabled=True, watering_days=plan.watering_days, fertilizing_days=plan.fertilizing_days,
+                                   pruning_days=plan.pruning_days, repotting_days=plan.repotting_days)
+
+
+@router.put("/me/plants/{plant_id}/personal-care", response_model=PersonalizedCarePlanOut)
+def save_personal_care(plant_id: int, data: PersonalizedCarePlanIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    plant = db.scalar(select(UserPlant).where(UserPlant.id == plant_id, UserPlant.user_id == user.id))
+    if not plant: raise HTTPException(404, "植物不存在")
+    if not any((data.watering_days, data.fertilizing_days, data.pruning_days, data.repotting_days)):
+        raise HTTPException(400, "请至少设置一项养护周期")
+    plan = db.scalar(select(PersonalizedCarePlan).where(PersonalizedCarePlan.user_plant_id == plant_id))
+    if not plan:
+        plan = PersonalizedCarePlan(user_plant_id=plant_id); db.add(plan)
+    for key, value in data.model_dump().items(): setattr(plan, key, value)
+    db.execute(delete(CareTask).where(CareTask.user_plant_id == plant_id, CareTask.status.in_(("pending", "postponed"))))
+    now = datetime.now().replace(hour=9, minute=0, second=0, microsecond=0)
+    for care_type, days in (("watering", data.watering_days), ("fertilizing", data.fertilizing_days), ("pruning", data.pruning_days), ("repotting", data.repotting_days)):
+        if days:
+            for offset in range(days, min(days * 4, 365) + 1, days):
+                db.add(CareTask(user_plant_id=plant_id, care_type=care_type, scheduled_at=now + timedelta(days=offset), status="pending",
+                                note=f"个性化计划：每 {days} 天进行一次"))
+    db.commit()
+    return PersonalizedCarePlanOut(enabled=True, **data.model_dump())
+
+
+@router.delete("/me/plants/{plant_id}/personal-care", status_code=204)
+def delete_personal_care(plant_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    plant = db.scalar(select(UserPlant).where(UserPlant.id == plant_id, UserPlant.user_id == user.id))
+    if not plant: raise HTTPException(404, "植物不存在")
+    plan = db.scalar(select(PersonalizedCarePlan).where(PersonalizedCarePlan.user_plant_id == plant_id))
+    if plan: db.delete(plan)
+    db.execute(delete(CareTask).where(CareTask.user_plant_id == plant_id, CareTask.status.in_(("pending", "postponed"))))
+    species = db.get(PlantSpecies, plant.species_id) if plant.species_id else None
+    db.commit()
+    if species: _generate_care_tasks(db, plant, species)
+    else: _generate_generic_care_tasks(db, plant)
+    return Response(status_code=204)
+
+
+def _generate_care_tasks(db: Session, user_plant: UserPlant, species: PlantSpecies) -> None:
+    now = datetime.now().replace(hour=9, minute=0, second=0, microsecond=0)
+    has_setup = db.scalar(select(CareTask.id).where(
+        CareTask.user_plant_id == user_plant.id, CareTask.care_type == "setup", CareTask.status != "cancelled"))
+    if not has_setup:
+        db.add(CareTask(
+            user_plant_id=user_plant.id, care_type="setup", scheduled_at=now, status="pending",
+            note=_setup_instruction(user_plant, species),
+        ))
+    interval = max(3, (species.water_interval_min_days + species.water_interval_max_days) // 2)
+    existing_dates = {
+        t.scheduled_at.date()
+        for t in db.scalars(
+            select(CareTask).where(CareTask.user_plant_id == user_plant.id, CareTask.care_type == "watering", CareTask.status != "cancelled")
+        ).all()
+    }
+    day_offset = interval
+    while day_offset <= 28:
+        scheduled_at = now + timedelta(days=day_offset)
+        if scheduled_at.date() not in existing_dates:
+            db.add(CareTask(user_plant_id=user_plant.id, care_type="watering", scheduled_at=scheduled_at, status="pending"))
+            existing_dates.add(scheduled_at.date())
+        day_offset += interval
+    db.commit()
+
+
+def _generate_generic_care_tasks(db: Session, user_plant: UserPlant) -> None:
+    now = datetime.now().replace(hour=9, minute=0, second=0, microsecond=0)
+    has_setup = db.scalar(select(CareTask.id).where(
+        CareTask.user_plant_id == user_plant.id, CareTask.care_type == "setup", CareTask.status != "cancelled"))
+    if not has_setup:
+        db.add(CareTask(
+            user_plant_id=user_plant.id, care_type="setup", scheduled_at=now, status="pending",
+            note=f"将{user_plant.nickname}放在{user_plant.location_name}通风处，先避开暴晒并观察叶片状态",
+        ))
+    existing_dates = {t.scheduled_at.date() for t in db.scalars(select(CareTask).where(
+        CareTask.user_plant_id == user_plant.id, CareTask.care_type == "watering", CareTask.status != "cancelled")).all()}
+    for day_offset in (10, 20):
+        scheduled_at = now + timedelta(days=day_offset)
+        if scheduled_at.date() not in existing_dates:
+            db.add(CareTask(
+                user_plant_id=user_plant.id, care_type="watering", scheduled_at=scheduled_at, status="pending",
+                note="暂无标准浇水周期，建议按盆土干湿手动判断",
+            ))
+    db.commit()
+
+
+def _setup_instruction(user_plant: UserPlant, species: PlantSpecies) -> str:
+    """将知识库光照等级转成用户可执行的首次摆放任务。"""
+    level = (species.light_level or "").lower()
+    location = user_plant.location_name or "摆放位置"
+    if "sun" in level or "direct" in level:
+        guide = "放到每天能获得充足直射阳光的位置，盛夏正午注意遮阴"
+    elif "bright" in level:
+        guide = "放在靠窗的明亮散射光处，避免盛夏正午长时间暴晒"
+    elif "low" in level:
+        guide = "放在明亮通风处，避免强烈直射阳光；光线过暗时移近窗边"
+    else:
+        guide = "放在有柔和散射光、空气流通的位置，避免强烈直射阳光"
+    return f"{species.common_name}：请放在{location}，{guide}"
+
+
+@router.post("/me/plants", response_model=UserPlantOut, status_code=201)
+def create_user_plant(data: UserPlantCreate, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    species = None
+    species_id = data.species_id
+    if species_id:
+        species = db.get(PlantSpecies, species_id)
+        if not species: raise HTTPException(400, "植物种类不存在")
+    elif data.custom_species_name:
+        species = db.scalar(select(PlantSpecies).where(
+            PlantSpecies.status == "published",
+            PlantSpecies.common_name.like(f"%{data.custom_species_name.strip()}%"),
+        ))
+        if species: species_id = species.id
+
+    if species_id:
+        existing = db.scalar(select(UserPlant).where(
+            UserPlant.user_id == user.id, UserPlant.species_id == species_id, UserPlant.archived == False))
+        if existing:
+            return _build_user_plant_out(db, existing)
+
+    item = UserPlant(
+        user_id=user.id, species_id=species_id, nickname=data.nickname,
+        location_name=data.location_name, acquired_on=data.acquired_on,
+        custom_species_name=None if species else data.custom_species_name,
+    )
+    db.add(item); db.commit(); db.refresh(item)
+    if species:
+        _generate_care_tasks(db, item, species)
+    else:
+        _generate_generic_care_tasks(db, item)
+    return _build_user_plant_out(db, item)
+
+
+@router.post("/me/plants/{plant_id}/photo", response_model=UserPlantOut)
+async def upload_plant_photo(plant_id: int, file: UploadFile = File(...), user: User = Depends(current_user), db: Session = Depends(get_db)):
+    plant = db.scalar(select(UserPlant).where(UserPlant.id == plant_id, UserPlant.user_id == user.id))
+    if not plant: raise HTTPException(404, "植物不存在")
+    if file.content_type not in ("image/jpeg", "image/png", "image/jpg"):
+        raise HTTPException(400, "只支持 JPG/PNG 图片")
+    content = await file.read()
+    if len(content) > 5 * 1024 * 1024:
+        raise HTTPException(400, "图片不能超过 5MB")
+    ext = "png" if file.content_type == "image/png" else "jpg"
+    filename = f"user_plant_{plant.id}_{int(datetime.now().timestamp())}.{ext}"
+    upload_dir = Path(get_settings().upload_dir) / "plants"
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    (upload_dir / filename).write_bytes(content)
+    plant.photo_url = f"/uploads/plants/{filename}"
+    db.commit(); db.refresh(plant)
+    return _build_user_plant_out(db, plant)
+
+
+@router.delete("/me/plants/{plant_id}", status_code=204)
+def remove_user_plant(plant_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    plant = db.scalar(select(UserPlant).where(UserPlant.id == plant_id, UserPlant.user_id == user.id))
+    if not plant: raise HTTPException(404, "植物不存在")
+    plant.archived = True
+    db.execute(delete(CareTask).where(CareTask.user_plant_id == plant_id, CareTask.status.in_(("pending", "postponed"))))
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.get("/me/tasks", response_model=list[TaskGroupOut])
+def my_tasks(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    today_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    today_end = datetime.now().replace(hour=23, minute=59, second=59, microsecond=0)
+    stmt = (
+        select(CareTask)
+        .join(UserPlant)
+        .where(
+            UserPlant.user_id == user.id,
+            UserPlant.archived == False,
+            CareTask.status != "cancelled",
+            CareTask.scheduled_at <= today_end,
+            or_(CareTask.status.in_(("pending", "postponed")), CareTask.scheduled_at >= today_start),
+        )
+        .order_by(CareTask.scheduled_at)
+    )
+    tasks = list(db.scalars(stmt).all())
+    # 清理早期版本可能生成的重复任务：同一植物、同一天、同一操作只保留一条；
+    # 已完成任务优先，避免用户已完成的记录被未完成副本覆盖。
+    deduped: dict[tuple[int, str, object], CareTask] = {}
+    duplicate_ids: list[int] = []
+    priority = {"completed": 3, "pending": 2, "postponed": 2, "skipped": 1, "cancelled": 0}
+    for task in tasks:
+        key = (task.user_plant_id, task.care_type, task.scheduled_at.date())
+        old = deduped.get(key)
+        if not old:
+            deduped[key] = task
+        elif priority.get(task.status, 0) > priority.get(old.status, 0):
+            duplicate_ids.append(old.id); deduped[key] = task
+        else:
+            duplicate_ids.append(task.id)
+    if duplicate_ids:
+        db.execute(delete(CareTask).where(CareTask.id.in_(duplicate_ids)))
+        db.commit()
+    tasks = list(deduped.values())
+    if not tasks:
+        return []
+    plant_ids = {t.user_plant_id for t in tasks}
+    plants_map = {p.id: p for p in db.scalars(select(UserPlant).where(UserPlant.id.in_(plant_ids))).all()}
+    contents = _contents(db, [p.species_id for p in plants_map.values() if p.species_id])
+    # 将旧版本笼统的首次摆放提醒升级为该品种可执行的光照与位置说明。
+    setup_updated = False
+    for task in tasks:
+        plant = plants_map.get(task.user_plant_id)
+        if task.care_type == "setup" and task.status in ("pending", "postponed") and plant and plant.species_id:
+            species = db.get(PlantSpecies, plant.species_id)
+            if species:
+                note = _setup_instruction(plant, species)
+                if task.note != note:
+                    task.note = note; setup_updated = True
+    if setup_updated: db.commit()
+    groups: dict[int, TaskGroupOut] = {}
+    for task in tasks:
+        plant = plants_map.get(task.user_plant_id)
+        if not plant: continue
+        if plant.id not in groups:
+            content = contents.get(plant.species_id) if plant.species_id else None
+            image_key = content.image_key if content else _IMAGE_MAP.get(plant.species_id, "plant-default")
+            groups[plant.id] = TaskGroupOut(user_plant_id=plant.id, nickname=plant.nickname, image_key=image_key, tasks=[])
+        groups[plant.id].tasks.append(TaskItem.model_validate(task))
+    return list(groups.values())
+
+
+@router.post("/me/tasks/{task_id}/complete", response_model=TaskOut)
+def complete_task(task_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    task = db.scalar(select(CareTask).join(UserPlant).where(CareTask.id == task_id, UserPlant.user_id == user.id).with_for_update())
+    if not task: raise HTTPException(404, "任务不存在")
+    if task.status == "completed": return task
+    if task.status not in ("pending", "postponed"): raise HTTPException(409, "当前状态不能完成")
+    task.status = "completed"; task.completed_at = datetime.now(); db.commit(); db.refresh(task); return task
+
+
+@router.post("/me/tasks/{task_id}/postpone", response_model=TaskOut)
+def postpone_task(task_id: int, data: TaskPostponeIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    task = db.scalar(select(CareTask).join(UserPlant).where(CareTask.id == task_id, UserPlant.user_id == user.id).with_for_update())
+    if not task: raise HTTPException(404, "任务不存在")
+    if task.status not in ("pending", "postponed"): raise HTTPException(409, "当前状态不能延期")
+    task.status = "postponed"; task.scheduled_at = data.scheduled_at
+    db.commit(); db.refresh(task); return task
+
+
+@router.post("/me/tasks/{task_id}/skip", response_model=TaskOut)
+def skip_task(task_id: int, data: TaskSkipIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    task = db.scalar(select(CareTask).join(UserPlant).where(CareTask.id == task_id, UserPlant.user_id == user.id).with_for_update())
+    if not task: raise HTTPException(404, "任务不存在")
+    if task.status not in ("pending", "postponed"): raise HTTPException(409, "当前状态不能跳过")
+    task.status = "skipped"
+    if data.reason: task.note = data.reason
+    db.commit(); db.refresh(task); return task
+
+
+_LIGHT_RANGES = {
+    "low_to_bright_indirect": (1, 3),
+    "low_to_medium_indirect": (1, 2),
+    "medium_indirect": (2, 2),
+    "medium_to_bright_indirect": (2, 3),
+    "bright_indirect": (3, 3),
+    "bright_indirect_to_sun": (3, 4),
+    "bright_light": (3, 3.5),
+    "bright_light_to_sun": (3.5, 4),
+}
+_LIGHT_ANSWER_LEVEL = {"low": 1, "medium": 2, "bright": 3}
+_SUCCULENT_LIKE_IDS = {20, 21, 22, 23, 24}
+_FLOWERING_IDS = {16, 23, 24, 25, 29, 30}
+_HUMID_LOVING_FAMILIES = {"Nephrolepidaceae", "Pteridaceae", "Marantaceae"}
+_TEMPERATURE_ANSWER_VALUE = {"cool": 10, "normal": 16, "warm": 23}
+_EXPERIENCE_DIFFICULTY_SCORE = {
+    "beginner": {"easy": 16, "medium": 5, "hard": -6},
+    "some": {"easy": 8, "medium": 13, "hard": 6},
+    "expert": {"easy": 3, "medium": 9, "hard": 16},
+}
+
+_DEFAULT_QUESTIONS = [
+    ("room","🏡","你想把植物放在哪里？","不同空间的光照与空气流动不一样",[("living","客厅"),("bedroom","卧室"),("balcony","阳台"),("desk","书桌")]),
+    ("light","☀️","这个位置的自然光如何？","白天不开灯时观察最准确",[("low","偏暗"),("medium","明亮散射光"),("bright","光线充足")]),
+    ("direct_sun","🌤️","每天能晒到多久太阳？","指阳光直接照在叶片上的时间",[("none","几乎没有"),("short","1–3 小时"),("long","4 小时以上")]),
+    ("ventilation","💨","空间通风情况怎么样？","空气流通能减少病虫害",[("weak","较封闭"),("normal","一般"),("good","经常通风")]),
+    ("experience","🌱","你的养植物经验？","我们会调整推荐难度",[("beginner","第一次养"),("some","养过几盆"),("expert","经验丰富")]),
+    ("care_time","⏰","每周愿意花多少时间养护？","诚实回答，植物才能陪你更久",[("little","10 分钟以内"),("medium","10–30 分钟"),("much","30 分钟以上")]),
+    ("watering","💧","你通常会怎样浇水？","没有好坏，匹配植物习性最重要",[("forget","经常忘记"),("regular","会定期检查"),("frequent","忍不住常浇")]),
+    ("has_pet","🐾","家里有猫或狗吗？","有宠物时优先筛选相对安全的植物",[("yes","有宠物"),("no","没有宠物")]),
+    ("temperature","🌡️","室内冬季通常多暖？","低温环境需要选择更耐寒的品种",[("cool","低于 12℃"),("normal","12–18℃"),("warm","18℃以上")]),
+    ("preference","🎨","你更喜欢哪类植物？","最后一点，选最让你心动的类型",[("foliage","清新观叶"),("flower","精致开花"),("succulent","可爱多肉"),("any","都可以")]),
+]
+
+def _ensure_questions(db: Session):
+    if db.scalar(select(QuestionnaireQuestion.id).limit(1)): return
+    for order,(code,icon,title,desc,options) in enumerate(_DEFAULT_QUESTIONS,1):
+        question=QuestionnaireQuestion(code=code,icon=icon,title=title,description=desc,weight=0.1,sort_order=order,enabled=True)
+        db.add(question); db.flush()
+        for index,(option_code,label) in enumerate(options,1):
+            db.add(QuestionnaireOption(question_id=question.id,code=option_code,label=label,sort_order=index,plant_scores={}))
+    db.commit()
+
+def _question_payload(db: Session, question: QuestionnaireQuestion):
+    options=list(db.scalars(select(QuestionnaireOption).where(QuestionnaireOption.question_id==question.id).order_by(QuestionnaireOption.sort_order)).all())
+    return {"id":question.id,"code":question.code,"title":question.title,"description":question.description,"icon":question.icon,
+            "weight":float(question.weight),"sort_order":question.sort_order,"enabled":question.enabled,
+            "options":[{"id":o.id,"code":o.code,"label":o.label,"sort_order":o.sort_order,"plant_scores":o.plant_scores or {}} for o in options]}
+
+@router.get("/questionnaire/questions")
+def questionnaire_questions(db: Session=Depends(get_db)):
+    _ensure_questions(db)
+    return [_question_payload(db,q) for q in db.scalars(select(QuestionnaireQuestion).where(QuestionnaireQuestion.enabled==True).order_by(QuestionnaireQuestion.sort_order)).all()]
+
+@router.get("/recommendation/config")
+def recommendation_public_config(db:Session=Depends(get_db)):
+    """供小程序展示与实际推荐一致的非敏感配置。"""
+    params=_algorithm_parameters(db)
+    return {"result_count":int(params["result_count"])}
+
+
+_DEFAULT_ALGORITHM_PARAMETERS={"base_score":40,"minimum_score":10,"maximum_score":99,"result_count":5,
+ "light_exact":20,"light_near":6,"light_mismatch":-10,"direct_none_strong":-10,"direct_long_suitable":8,
+ "experience_matrix":_EXPERIENCE_DIFFICULTY_SCORE,"care_little_low_frequency":10,"care_much_high_frequency":6,
+ "watering_forget_drought":10,"watering_forget_thirsty":-12,"watering_frequent_drought":-12,"watering_frequent_thirsty":8,
+ "ventilation_good_humid":8,"ventilation_weak_humid":-8,"temperature_match":6,"temperature_mismatch":-4,
+ "preference_succulent_match":20,"preference_succulent_mismatch":-8,"preference_flower_match":18,"preference_flower_mismatch":-6,
+ "preference_foliage_match":12,"preference_foliage_mismatch":-5,"preference_any":3}
+
+def _algorithm_parameters(db:Session|None=None):
+    if not db:return _DEFAULT_ALGORITHM_PARAMETERS.copy()
+    row=db.get(RecommendationAlgorithmConfig,1)
+    if not row:row=RecommendationAlgorithmConfig(id=1,parameters=_DEFAULT_ALGORITHM_PARAMETERS.copy());db.add(row);db.commit();db.refresh(row)
+    return {**_DEFAULT_ALGORITHM_PARAMETERS,**(row.parameters or {})}
+
+def _score_plant(answers,plant,params,weights=None):
+    weights=weights or {}; factor=lambda code:float(weights.get(code,.1))/.1
+    if answers.get("has_pet",False) and not plant.pet_safe:return {"excluded":True,"exclude_reason":"家中有宠物，该植物不属于宠物安全植物"}
+    items=[];reasons=[]
+    def add(code,name,value,reason=None):
+        weighted=float(value)*factor(code);items.append({"code":code,"name":name,"raw_score":value,"weight":float(weights.get(code,.1)),"weighted_score":round(weighted,2)});reason and value>0 and reasons.append(reason)
+    low,high=_LIGHT_RANGES.get(plant.light_level,(2,3));level=_LIGHT_ANSWER_LEVEL.get(answers.get("light"),2)
+    add("light","自然光照",params["light_exact"] if low<=level<=high else params["light_near"] if min(abs(level-low),abs(level-high))<=1 else params["light_mismatch"],"与你家的光照条件匹配")
+    direct=params["direct_none_strong"] if answers.get("direct_sun")=="none" and low>=3 else params["direct_long_suitable"] if answers.get("direct_sun")=="long" and high>=3.5 else 0;add("direct_sun","直射阳光",direct,"适合有充足直射光的位置")
+    exp=params["experience_matrix"].get(answers.get("experience","some"),{}).get(plant.difficulty,0);add("experience","经验与难度",exp,"新手也容易照顾" if answers.get("experience")=="beginner" and plant.difficulty=="easy" else None)
+    care=params["care_little_low_frequency"] if answers.get("care_time")=="little" and plant.water_interval_min_days>=8 else params["care_much_high_frequency"] if answers.get("care_time")=="much" and getattr(plant,"water_interval_max_days",plant.water_interval_min_days)<=9 else 0;add("care_time","养护时间",care,"养护频率低，省心耐养")
+    watering=0
+    if answers.get("watering")=="forget":watering=params["watering_forget_drought"] if plant.water_interval_min_days>=10 else params["watering_forget_thirsty"] if getattr(plant,"water_interval_max_days",plant.water_interval_min_days)<=6 else 0
+    elif answers.get("watering")=="frequent":watering=params["watering_frequent_drought"] if plant.family_name in ("Cactaceae","Crassulaceae") or plant.water_interval_min_days>=14 else params["watering_frequent_thirsty"] if getattr(plant,"water_interval_max_days",plant.water_interval_min_days)<=9 else 0
+    add("watering","浇水习惯",watering,"浇水习惯与你匹配")
+    ventilation=params["ventilation_good_humid"] if plant.family_name in _HUMID_LOVING_FAMILIES and answers.get("ventilation")=="good" else params["ventilation_weak_humid"] if plant.family_name in _HUMID_LOVING_FAMILIES and answers.get("ventilation")=="weak" else 0;add("ventilation","通风情况",ventilation,"通风条件适合喜湿植物")
+    target=_TEMPERATURE_ANSWER_VALUE.get(answers.get("temperature"),16);add("temperature","环境温度",params["temperature_match"] if getattr(plant,"temperature_min",0)<=target<=getattr(plant,"temperature_max",99) else params["temperature_mismatch"])
+    succulent=plant.id in _SUCCULENT_LIKE_IDS;flowering=plant.id in _FLOWERING_IDS;pref=answers.get("preference","any")
+    pv=params["preference_succulent_match"] if pref=="succulent" and succulent else params["preference_succulent_mismatch"] if pref=="succulent" else params["preference_flower_match"] if pref=="flower" and flowering else params["preference_flower_mismatch"] if pref=="flower" else params["preference_foliage_match"] if pref=="foliage" and not succulent and not flowering else params["preference_foliage_mismatch"] if pref=="foliage" else params["preference_any"]
+    add("preference","植物偏好",pv,"符合你的植物类型偏好");add("room","摆放房间",0)
+    raw=float(params["base_score"])+sum(i["weighted_score"] for i in items);final=int(round(max(params["minimum_score"],min(raw,params["maximum_score"]))))
+    if answers.get("has_pet"):reasons.append("对猫狗更友好")
+    return {"excluded":False,"base_score":params["base_score"],"items":items,"raw_total":round(raw,2),"final_score":final,"reasons":reasons[:3] or ["综合养护条件较为均衡"]}
+
+def _recommend(answers:dict,plants:list[PlantSpecies],params=None,weights=None):
+    params=params or _algorithm_parameters();ranked=[]
+    for plant in plants:
+        detail=_score_plant(answers,plant,params,weights)
+        if not detail["excluded"]:ranked.append((detail["final_score"],plant,detail["reasons"]))
+    ranked.sort(key=lambda item:(-item[0],item[1].id));return ranked[:int(params["result_count"])]
+
+
+def _card(score: int, plant: PlantSpecies, reasons: list[str], saved: bool = False,
+          content: PlantRecommendationCard | None = None) -> RecommendationCard:
+    light = "放在明亮散射光处，避免夏季正午暴晒" if "bright" in plant.light_level else "可适应柔和散射光，避免长期完全阴暗"
+    return RecommendationCard(
+        plant=plant, score=score, reasons=reasons,
+        image_key=content.image_key if content else _IMAGE_MAP.get(plant.id, "plant-default"), saved=saved,
+        subtitle=content.subtitle if content else "适合室内陪伴的绿色朋友",
+        badge=content.badge if content else ("新手友好" if plant.difficulty == "easy" else "进阶养护"),
+        intro=content.intro if content else plant.care_summary,
+        theme_code=content.theme_code if content else "forest",
+        recommendation_stars=content.recommendation_stars if content else 4,
+        care_details={
+            "light": content.light_care if content else light,
+            "water": content.water_care if content else f"盆土表层干燥后浇透，通常每 {plant.water_interval_min_days}–{plant.water_interval_max_days} 天检查一次",
+            "temperature": content.temperature_care if content else f"适宜温度 {plant.temperature_min}–{plant.temperature_max}℃，远离空调直吹和骤冷骤热",
+            "fertilizer": content.fertilizer_care if content else "春夏生长期每 3–4 周施一次稀薄通用肥，秋冬减少或暂停",
+            "pruning": content.pruning_care if content else "及时剪除黄叶、枯叶和病弱枝，工具使用前后保持清洁",
+            "tip": content.tip if content else "浇水前先摸土，不按固定日期盲目浇水；托盘积水要及时倒掉",
+        })
+
+
+def _contents(db: Session, plant_ids: list[int]) -> dict[int, PlantRecommendationCard]:
+    if not plant_ids:
+        return {}
+    rows = db.scalars(select(PlantRecommendationCard).where(PlantRecommendationCard.species_id.in_(plant_ids))).all()
+    return {row.species_id: row for row in rows}
+
+
+def _upsert_environment_profile(db: Session, user_id: int, answers: dict) -> None:
+    profile = db.scalar(select(EnvironmentProfile).where(EnvironmentProfile.user_id == user_id))
+    fields = ("room", "light", "direct_sun", "ventilation", "experience",
+              "care_time", "watering", "has_pet", "temperature", "preference")
+    values = {k: answers[k] for k in fields}
+    if profile:
+        for k, v in values.items(): setattr(profile, k, v)
+    else:
+        db.add(EnvironmentProfile(user_id=user_id, **values))
+    db.commit()
+
+
+def _apply_questionnaire(db: Session, user_id: int, answers: dict) -> list[tuple[int, PlantSpecies, list[str]]]:
+    ranked = _recommend_with_custom_questions(db, answers, list(db.scalars(select(PlantSpecies).where(PlantSpecies.status == "published")).all()))
+    if not ranked:
+        raise HTTPException(422, "当前条件下没有可推荐的植物，请调整答案")
+    top = ranked[:int(_algorithm_parameters(db)["result_count"])]
+    profile = db.scalar(select(RecommendationProfile).where(RecommendationProfile.user_id == user_id))
+    if profile:
+        profile.answers = answers; profile.result_species_ids = [p.id for _, p, _ in top]
+    else:
+        db.add(RecommendationProfile(user_id=user_id, answers=answers, result_species_ids=[p.id for _, p, _ in top]))
+    _upsert_environment_profile(db, user_id, answers)
+    db.commit()
+    return top
+
+def _recommend_with_custom_questions(db:Session,answers:dict,plants:list[PlantSpecies]):
+    weights={q.code:float(q.weight) for q in db.scalars(select(QuestionnaireQuestion).where(QuestionnaireQuestion.enabled==True)).all()}
+    return _recommend(answers,plants,_algorithm_parameters(db),weights)
+
+
+@router.get("/me/recommendations/status", response_model=RecommendationStatusOut)
+def recommendation_status(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return RecommendationStatusOut(
+        completed=db.scalar(select(RecommendationProfile.id).where(RecommendationProfile.user_id == user.id)) is not None,
+        saved_count=len(db.scalars(select(SavedRecommendation.id).where(SavedRecommendation.user_id == user.id)).all()))
+
+
+@router.post("/me/recommendations", response_model=list[RecommendationCard])
+def create_recommendations(data: QuestionnaireIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    answers=data.answers or {k:v for k,v in data.model_dump(exclude={"answers"}).items() if v is not None}
+    _ensure_questions(db)
+    required={q.code for q in db.scalars(select(QuestionnaireQuestion).where(QuestionnaireQuestion.enabled==True)).all()}
+    if not required.issubset(answers):raise HTTPException(400,"请完成全部测评题目")
+    if answers.get("has_pet") in ("yes","no"):answers["has_pet"]=answers["has_pet"]=="yes"
+    defaults={"room":"living","light":"medium","direct_sun":"short","ventilation":"normal","experience":"some","care_time":"medium","watering":"regular","has_pet":False,"temperature":"normal","preference":"any"}
+    top = _apply_questionnaire(db, user.id, {**defaults,**answers})
+    contents = _contents(db, [plant.id for _, plant, _ in top])
+    return [_card(score, plant, reasons, False, contents.get(plant.id)) for score, plant, reasons in top]
+
+
+@router.get("/me/recommendations", response_model=list[RecommendationCard])
+def get_recommendations(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    profile = db.scalar(select(RecommendationProfile).where(RecommendationProfile.user_id == user.id))
+    if not profile:
+        return []
+    plants_data = list(db.scalars(select(PlantSpecies).where(PlantSpecies.id.in_(profile.result_species_ids))).all())
+    by_id = {p.id: p for p in plants_data}
+    saved = set(db.scalars(select(SavedRecommendation.species_id).where(SavedRecommendation.user_id == user.id)).all())
+    ranked = _recommend_with_custom_questions(db, profile.answers, [by_id[i] for i in profile.result_species_ids if i in by_id])
+    contents = _contents(db, [plant.id for _, plant, _ in ranked])
+    return [_card(score, plant, reasons, plant.id in saved, contents.get(plant.id)) for score, plant, reasons in ranked]
+
+
+@router.post("/me/recommendations/{species_id}/save", response_model=RecommendationCard)
+def save_recommendation(species_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    plant = db.get(PlantSpecies, species_id)
+    if not plant or plant.status != "published": raise HTTPException(404, "植物不存在")
+    exists = db.scalar(select(SavedRecommendation).where(SavedRecommendation.user_id == user.id, SavedRecommendation.species_id == species_id))
+    if not exists:
+        db.add(SavedRecommendation(user_id=user.id, species_id=species_id)); db.commit()
+    content = db.get(PlantRecommendationCard, species_id)
+    return _card(95, plant, ["已加入首页，为你持续展示养护建议"], True, content)
+
+
+@router.delete("/me/recommendations/{species_id}/save", status_code=204)
+def remove_saved_recommendation(species_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    item = db.scalar(select(SavedRecommendation).where(
+        SavedRecommendation.user_id == user.id,
+        SavedRecommendation.species_id == species_id))
+    if item:
+        db.delete(item); db.commit()
+    return Response(status_code=204)
+
+
+@router.get("/me/recommendations/saved", response_model=list[RecommendationCard])
+def saved_recommendations(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    items = list(db.scalars(select(SavedRecommendation).where(SavedRecommendation.user_id == user.id)).all())
+    if not items:
+        return []
+    profile = db.scalar(select(RecommendationProfile).where(RecommendationProfile.user_id == user.id))
+    score_map: dict[int, int] = {}
+    if profile:
+        for score, plant, _ in _recommend_with_custom_questions(db, profile.answers, [item.species for item in items]):
+            score_map[plant.id] = score
+    items.sort(key=lambda item: (-item.created_at.timestamp(), -score_map.get(item.species_id, 60)))
+    contents = _contents(db, [item.species_id for item in items])
+    return [
+        _card(score_map.get(item.species_id, 95), item.species, ["根据你的测评选择并收藏"], True, contents.get(item.species_id))
+        for item in items
+    ]
+
+
+@router.get("/me/environment", response_model=EnvironmentProfileOut)
+def get_environment(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    profile = db.scalar(select(EnvironmentProfile).where(EnvironmentProfile.user_id == user.id))
+    if not profile: raise HTTPException(404, "还没有养护环境画像，请先完成植物适配测评")
+    return profile
+
+
+@router.put("/me/environment", response_model=EnvironmentProfileOut)
+def update_environment(data: QuestionnaireIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    answers=data.answers or {k:v for k,v in data.model_dump(exclude={"answers"}).items() if v is not None}
+    if answers.get("has_pet") in ("yes","no"):answers["has_pet"]=answers["has_pet"]=="yes"
+    defaults={"room":"living","light":"medium","direct_sun":"short","ventilation":"normal","experience":"some","care_time":"medium","watering":"regular","has_pet":False,"temperature":"normal","preference":"any"}
+    _apply_questionnaire(db, user.id, {**defaults,**answers})
+    return db.scalar(select(EnvironmentProfile).where(EnvironmentProfile.user_id == user.id))
+
+
+_CARE_FAQ: list[tuple[tuple[str, ...], str]] = [
+    (("黄叶", "叶子黄"), "叶片发黄常见原因：浇水过多导致烂根、光照不足、缺肥或正常老叶代谢。建议先检查盆土是否长期潮湿，调整浇水频率，并挪到光照更好的位置观察 1-2 周。"),
+    (("烂根", "根腐"), "烂根多是长期积水导致。建议脱盆检查根系，剪除发黑发软的根，用干燥疏松的新土重新上盆，浇水前先摸土确认干燥。"),
+    (("虫", "蚧壳虫", "蚜虫", "红蜘蛛"), "常见虫害可用稀释后的中性肥皂水或专用杀虫剂喷洒叶片正反面，隔离受感染植株，避免闷养环境滋生虫害。"),
+    (("浇水", "多久浇水", "浇水频率"), "没有固定天数适合所有植物，最可靠的方法是手指插入土壤 2-3 厘米检查干湿，表层干透再浇透水，避免按固定日期浇水。"),
+    (("施肥",), "生长旺季（春夏）每 3-4 周施一次稀释的通用液肥，秋冬生长缓慢期减少或停止施肥，刚换盆或植株虚弱时先不施肥。"),
+    (("换盆",), "一般 1-2 年换一次盆，或发现根系从排水孔长出、盆土干得特别快时换盆；新盆比原盆大一号即可，避免过大导致积水。"),
+]
+
+
+def _ai_plant_context(db: Session, user_id: int) -> str:
+    """只提供当前用户自己的最小必要养护资料，不向模型发送账户或鉴权信息。"""
+    plants = list(db.scalars(select(UserPlant).where(UserPlant.user_id == user_id, UserPlant.archived == False)).all())
+    if not plants:
+        return "用户尚未添加植物。"
+    species_map = {p.id: p for p in db.scalars(select(PlantSpecies).where(
+        PlantSpecies.id.in_([plant.species_id for plant in plants if plant.species_id])
+    )).all()}
+    lines = []
+    for plant in plants[:12]:
+        species = species_map.get(plant.species_id)
+        if species:
+            lines.append(f"- {plant.nickname}（{species.common_name}）：摆放在{plant.location_name}；"
+                         f"光照等级={species.light_level}；建议{species.water_interval_min_days}–{species.water_interval_max_days}天检查盆土。")
+        else:
+            lines.append(f"- {plant.nickname}（未识别品种）：摆放在{plant.location_name}。")
+    return "\n".join(lines)
+
+
+def _ask_qwen(question: str, context: str, history: list[AIConversationMessage] | None = None) -> str:
+    settings = get_settings()
+    if not settings.dashscope_api_key:
+        raise HTTPException(503, "千问尚未配置：请在后端 .env 填写 DASHSCOPE_API_KEY")
+    system = """你是 PlantMate 植物养护助手。使用简洁、友好的中文回答。
+只能依据用户提供的植物档案和普适、安全的园艺知识给出建议；不确定时明确说明。
+不要编造植物已执行的操作；不要将建议表述为诊断或农药/肥料的精确剂量。"""
+    try:
+        response = httpx.post(
+            f"{settings.dashscope_base_url.rstrip('/')}/chat/completions",
+            headers={"Authorization": f"Bearer {settings.dashscope_api_key}", "Content-Type": "application/json"},
+            json={"model": settings.dashscope_model, "messages": [
+                {"role": "system", "content": system + f"\n\n我的植物档案：\n{context}"},
+                *[{"role": item.role, "content": item.content} for item in (history or [])[-10:]],
+                {"role": "user", "content": question},
+            ], "temperature": 0.5, "max_tokens": 600},
+            timeout=20.0,
+        )
+        response.raise_for_status()
+        answer = response.json()["choices"][0]["message"]["content"].strip()
+        if not answer: raise ValueError("模型未返回文本")
+        return answer
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as error:
+        raise HTTPException(502, f"千问服务暂时不可用：{str(error)[:100]}")
+
+
+@router.post("/me/ai/ask", response_model=AskAIOut)
+def ask_ai_assistant(data: AskAIIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    question = data.question.strip()
+    conversation = None
+    if data.conversation_id:
+        conversation = db.scalar(select(AIConversation).where(AIConversation.id == data.conversation_id, AIConversation.user_id == user.id))
+        if not conversation: raise HTTPException(404, "会话不存在")
+    if not conversation:
+        conversation = AIConversation(user_id=user.id, title=question[:40])
+        db.add(conversation); db.flush()
+    history = list(db.scalars(select(AIConversationMessage).where(
+        AIConversationMessage.conversation_id == conversation.id
+    ).order_by(AIConversationMessage.created_at.desc(), AIConversationMessage.id.desc()).limit(10)).all())
+    history.reverse()
+    try:
+        answer, source = _ask_qwen(question, _ai_plant_context(db, user.id), history), "qwen"
+    except HTTPException as error:
+        #if error.status_code == 503: raise
+        for keywords, answer in _CARE_FAQ:
+            if any(k in question for k in keywords):
+                source = "faq"; break
+        else: raise error
+    db.add_all([
+        AIConversationMessage(conversation_id=conversation.id, role="user", content=question),
+        AIConversationMessage(conversation_id=conversation.id, role="assistant", content=answer, source=source),
+    ])
+    conversation.updated_at = datetime.now()
+    db.commit()
+    return AskAIOut(answer=answer, source=source, conversation_id=conversation.id)
+
+
+@router.get("/me/ai/conversations", response_model=list[AIConversationOut])
+def ai_conversations(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return list(db.scalars(select(AIConversation).where(AIConversation.user_id == user.id).order_by(AIConversation.updated_at.desc())).all())
+
+
+@router.get("/me/ai/conversations/{conversation_id}/messages", response_model=list[AIConversationMessageOut])
+def ai_conversation_messages(conversation_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    conversation = db.scalar(select(AIConversation).where(AIConversation.id == conversation_id, AIConversation.user_id == user.id))
+    if not conversation: raise HTTPException(404, "会话不存在")
+    return list(db.scalars(select(AIConversationMessage).where(AIConversationMessage.conversation_id == conversation_id).order_by(AIConversationMessage.created_at, AIConversationMessage.id)).all())
+
+
+@router.delete("/me/ai/conversations/{conversation_id}", status_code=204)
+def delete_ai_conversation(conversation_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    conversation = db.scalar(select(AIConversation).where(AIConversation.id == conversation_id, AIConversation.user_id == user.id))
+    if not conversation: raise HTTPException(404, "会话不存在")
+    db.execute(delete(AIConversationMessage).where(AIConversationMessage.conversation_id == conversation_id))
+    db.delete(conversation); db.commit()
+    return Response(status_code=204)
+
+
+@router.get("/me/notification-settings", response_model=NotificationSettingOut)
+def get_notification_settings(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    setting = db.scalar(select(NotificationSetting).where(NotificationSetting.user_id == user.id))
+    if not setting:
+        setting = NotificationSetting(user_id=user.id)
+        db.add(setting); db.commit(); db.refresh(setting)
+    return setting
+
+
+@router.put("/me/notification-settings", response_model=NotificationSettingOut)
+def update_notification_settings(data: NotificationSettingIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    setting = db.scalar(select(NotificationSetting).where(NotificationSetting.user_id == user.id))
+    if not setting:
+        setting = NotificationSetting(user_id=user.id); db.add(setting)
+    setting.enabled = data.enabled
+    setting.start_time = data.start_time
+    setting.end_time = data.end_time
+    setting.advance_minutes = data.advance_minutes
+    db.commit(); db.refresh(setting)
+    return setting
+
+
+@router.post("/me/notification-settings/subscribe-ack", response_model=NotificationSettingOut)
+def ack_subscribe(data: SubscribeAckIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    setting = db.scalar(select(NotificationSetting).where(NotificationSetting.user_id == user.id))
+    if not setting:
+        setting = NotificationSetting(user_id=user.id); db.add(setting)
+    setting.subscribed = data.granted
+    db.commit(); db.refresh(setting)
+    return setting
+
+
+@router.post("/admin/login", response_model=TokenOut)
+def admin_login(data: AdminLoginIn, db: Session = Depends(get_db)):
+    admin = db.scalar(select(AdminUser).where(AdminUser.username == data.username))
+    if not admin or not verify_password(data.password, admin.password_hash): raise HTTPException(401, "用户名或密码错误")
+    return TokenOut(access_token=create_token(str(admin.id), "admin"), user_id=admin.id)
+
+
+@router.get("/admin/dashboard")
+def dashboard(_: AdminUser = Depends(current_admin), db: Session = Depends(get_db)):
+    return {"users": db.query(User).count(), "plant_species": db.query(PlantSpecies).count(), "user_plants": db.query(UserPlant).count(), "pending_tasks": db.query(CareTask).filter(CareTask.status == "pending").count()}
+
+
+@router.get("/admin/users")
+def admin_users(q: str | None = Query(None), _: AdminUser = Depends(current_admin), db: Session = Depends(get_db)):
+    """用户管理只提供业务查看，不暴露 openid 等微信身份数据。"""
+    stmt = select(User)
+    if q:
+        stmt = stmt.where(User.nickname.like(f"%{q.strip()}%"))
+    users = list(db.scalars(stmt.order_by(User.id.desc())).all())
+    if not users:
+        return []
+    completed_ids = set(db.scalars(select(RecommendationProfile.user_id).where(
+        RecommendationProfile.user_id.in_([item.id for item in users])
+    )).all())
+    return [{
+        "id": item.id,
+        "nickname": item.nickname,
+        "avatar_url": item.avatar_url,
+        "questionnaire_completed": item.id in completed_ids,
+    } for item in users]
+
+
+@router.get("/admin/users/{user_id}")
+def admin_user_detail(user_id: int, _: AdminUser = Depends(current_admin), db: Session = Depends(get_db)):
+    """返回用户基本资料、测评答案、推荐结果和 AI 会话索引。"""
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(404, "用户不存在")
+    profile = db.scalar(select(RecommendationProfile).where(RecommendationProfile.user_id == user_id))
+    recommendations = []
+    if profile:
+        plants = list(db.scalars(select(PlantSpecies).where(
+            PlantSpecies.id.in_(profile.result_species_ids or []), PlantSpecies.status == "published"
+        )).all()) if profile.result_species_ids else []
+        by_id = {plant.id: plant for plant in plants}
+        ranked = _recommend_with_custom_questions(db, profile.answers, [by_id[item] for item in profile.result_species_ids if item in by_id])
+        recommendations = [{
+            "plant_id": plant.id,
+            "plant_name": plant.common_name,
+            "score": score,
+            "reasons": reasons,
+        } for score, plant, reasons in ranked]
+    conversations = list(db.scalars(select(AIConversation).where(
+        AIConversation.user_id == user_id
+    ).order_by(AIConversation.updated_at.desc())).all())
+    return {
+        "id": user.id,
+        "nickname": user.nickname,
+        "avatar_url": user.avatar_url,
+        "questionnaire_completed": profile is not None,
+        "answers": profile.answers if profile else None,
+        "recommendations": recommendations,
+        "ai_conversations": [{
+            "id": item.id,
+            "title": item.title,
+            "messages": [{
+                "id": message.id,
+                "role": message.role,
+                "content": message.content,
+                "source": message.source,
+            } for message in db.scalars(select(AIConversationMessage).where(
+                AIConversationMessage.conversation_id == item.id
+            ).order_by(AIConversationMessage.created_at, AIConversationMessage.id)).all()],
+        } for item in conversations],
+    }
+
+@router.get("/admin/ai/conversations")
+def admin_ai_conversations(q:str|None=Query(None),source:str|None=Query(None),page:int=Query(1,ge=1),page_size:int=Query(20,ge=1,le=100),_:AdminUser=Depends(current_admin),db:Session=Depends(get_db)):
+    stmt=select(AIConversation,User).join(User,User.id==AIConversation.user_id)
+    if q:stmt=stmt.where(User.nickname.like(f"%{q.strip()}%"))
+    rows=list(db.execute(stmt.order_by(AIConversation.updated_at.desc(),AIConversation.id.desc())).all())
+    items=[]
+    for conversation,user in rows:
+        messages=list(db.scalars(select(AIConversationMessage).where(AIConversationMessage.conversation_id==conversation.id).order_by(AIConversationMessage.id)).all())
+        sources=sorted({m.source for m in messages if m.role=="assistant" and m.source})
+        source_type="mixed" if len(sources)>1 else sources[0] if sources else "unknown"
+        if source and source!="all" and source_type!=source:continue
+        items.append({"id":conversation.id,"user_id":user.id,"nickname":user.nickname,"avatar_url":user.avatar_url,"title":conversation.title,"source":source_type,"message_count":len(messages),"updated_at":conversation.updated_at})
+    total=len(items);start=(page-1)*page_size
+    return {"items":items[start:start+page_size],"total":total,"page":page,"page_size":page_size}
+
+@router.get("/admin/ai/conversations/{conversation_id}")
+def admin_ai_conversation_detail(conversation_id:int,_:AdminUser=Depends(current_admin),db:Session=Depends(get_db)):
+    conversation=db.get(AIConversation,conversation_id)
+    if not conversation:raise HTTPException(404,"会话不存在")
+    user=db.get(User,conversation.user_id)
+    messages=list(db.scalars(select(AIConversationMessage).where(AIConversationMessage.conversation_id==conversation_id).order_by(AIConversationMessage.created_at,AIConversationMessage.id)).all())
+    return {"id":conversation.id,"title":conversation.title,"user":{"id":user.id,"nickname":user.nickname,"avatar_url":user.avatar_url} if user else None,"messages":[{"id":m.id,"sequence":index+1,"role":m.role,"content":m.content,"source":m.source,"created_at":m.created_at} for index,m in enumerate(messages)]}
+
+@router.delete("/admin/ai/conversations/{conversation_id}",status_code=204)
+def admin_delete_ai_conversation(conversation_id:int,_:AdminUser=Depends(current_admin),db:Session=Depends(get_db)):
+    conversation=db.get(AIConversation,conversation_id)
+    if not conversation:raise HTTPException(404,"会话不存在")
+    db.execute(delete(AIConversationMessage).where(AIConversationMessage.conversation_id==conversation_id));db.delete(conversation);db.commit();return Response(status_code=204)
+
+@router.get("/admin/questionnaire/questions")
+def admin_questions(_: AdminUser=Depends(current_admin),db:Session=Depends(get_db)):
+    _ensure_questions(db)
+    return [_question_payload(db,q) for q in db.scalars(select(QuestionnaireQuestion).order_by(QuestionnaireQuestion.sort_order)).all()]
+
+@router.get("/admin/recommendation-parameters")
+def admin_recommendation_parameters(_:AdminUser=Depends(current_admin),db:Session=Depends(get_db)):
+    p=_algorithm_parameters(db)
+    classified={plant.id:plant.common_name for plant in db.scalars(select(PlantSpecies).where(PlantSpecies.id.in_(_SUCCULENT_LIKE_IDS|_FLOWERING_IDS))).all()}
+    definitions={"light_answer_levels":_LIGHT_ANSWER_LEVEL,"plant_light_ranges":_LIGHT_RANGES,"unknown_light_default_range":[2,3],"temperature_answer_values":_TEMPERATURE_ANSWER_VALUE,"humid_families":sorted(_HUMID_LOVING_FAMILIES),"drought_families":["Cactaceae","Crassulaceae"],"succulent_plants":[{"id":i,"name":classified.get(i,"未知植物")} for i in sorted(_SUCCULENT_LIKE_IDS)],"flowering_plants":[{"id":i,"name":classified.get(i,"未知植物")} for i in sorted(_FLOWERING_IDS)],"score_parameter_range":[-50,50],"result_count_range":[1,10],"boundary_range":[0,100],"weight_baseline":0.1,"pet_filter":"用户选择有宠物且植物 pet_safe=false 时直接排除"}
+    return {"formula":"最终分数 = 限制在最低～最高分（基础分 + Σ[题目原始匹配分 × 题目权重 ÷ 0.1]）","parameters":p,"defaults":_DEFAULT_ALGORITHM_PARAMETERS,"definitions":definitions,"sections":[
+      {"name":"宠物安全","code":"has_pet","type":"强制过滤","rules":[["有宠物且植物 pet_safe=false",None,"直接排除"],["通过安全过滤",0,"增加宠物友好理由"]]},
+      {"name":"自然光照","code":"light","type":"区间匹配","rules":[["位于植物适宜光照范围",20],["与范围相差不超过1级",6],["其他情况",-10]],"mapping":_LIGHT_RANGES},
+      {"name":"直射阳光","code":"direct_sun","type":"条件匹配","rules":[["无直射光且植物最低光照要求≥3",-10],["直射4小时以上且植物最高适应值≥3.5",8],["其他情况",0]]},
+      {"name":"经验与难度","code":"experience","type":"矩阵匹配","matrix":_EXPERIENCE_DIFFICULTY_SCORE},
+      {"name":"养护时间","code":"care_time","type":"条件匹配","rules":[["时间少且最短浇水周期≥8天",10],["时间多且最长浇水周期≤9天",6],["其他情况",0]]},
+      {"name":"浇水习惯","code":"watering","type":"条件匹配","rules":[["经常忘记且最短周期≥10天",10],["经常忘记且最长周期≤6天",-12],["经常浇水且为仙人掌/多肉或最短周期≥14天",-12],["经常浇水且最长周期≤9天",8],["定期检查或其他情况",0]]},
+      {"name":"通风情况","code":"ventilation","type":"喜湿植物匹配","rules":[["喜湿植物且通风良好",8],["喜湿植物且通风较弱",-8],["其他情况",0]],"families":sorted(_HUMID_LOVING_FAMILIES)},
+      {"name":"环境温度","code":"temperature","type":"区间匹配","rules":[["参考温度位于适宜范围",6],["不在适宜范围",-4]],"mapping":_TEMPERATURE_ANSWER_VALUE},
+      {"name":"植物偏好","code":"preference","type":"类型匹配","rules":[["多肉偏好匹配",20],["多肉偏好不匹配",-8],["开花偏好匹配",18],["开花偏好不匹配",-6],["观叶偏好匹配",12],["观叶偏好不匹配",-5],["没有偏好",3]],"succulent_ids":sorted(_SUCCULENT_LIKE_IDS),"flowering_ids":sorted(_FLOWERING_IDS)},
+      {"name":"摆放房间","code":"room","type":"暂不计分","rules":[["仅保存环境画像",0]]}
+    ]}
+
+def _validate_algorithm_parameters(data:dict):
+    p={**_DEFAULT_ALGORITHM_PARAMETERS,**data}
+    for key,value in p.items():
+        if key=="experience_matrix":
+            for row in value.values():
+                if any(not isinstance(v,(int,float)) or v < -50 or v > 50 for v in row.values()):raise HTTPException(400,"经验难度分必须在 -50～50")
+        elif key=="result_count":
+            if not isinstance(value,(int,float)) or not 1<=int(value)<=10:raise HTTPException(400,"推荐数量必须在 1～10")
+        elif key in ("base_score","minimum_score","maximum_score"):
+            if not isinstance(value,(int,float)) or not 0<=value<=100:raise HTTPException(400,"基础分和分数边界必须在 0～100")
+        elif not isinstance(value,(int,float)) or value < -50 or value > 50:raise HTTPException(400,f"参数 {key} 必须在 -50～50")
+    if p["minimum_score"]>=p["maximum_score"]:raise HTTPException(400,"最低分必须小于最高分")
+    return p
+
+@router.put("/admin/recommendation-parameters")
+def admin_save_recommendation_parameters(data:dict,_:AdminUser=Depends(current_admin),db:Session=Depends(get_db)):
+    p=_validate_algorithm_parameters(data.get("parameters") or {})
+    row=db.get(RecommendationAlgorithmConfig,1)
+    if not row:row=RecommendationAlgorithmConfig(id=1,parameters=p);db.add(row)
+    else:row.parameters=p
+    db.commit();return {"parameters":p}
+
+@router.post("/admin/recommendation-parameters/reset")
+def admin_reset_recommendation_parameters(_:AdminUser=Depends(current_admin),db:Session=Depends(get_db)):
+    row=db.get(RecommendationAlgorithmConfig,1)
+    if not row:row=RecommendationAlgorithmConfig(id=1,parameters=_DEFAULT_ALGORITHM_PARAMETERS.copy());db.add(row)
+    else:row.parameters=_DEFAULT_ALGORITHM_PARAMETERS.copy()
+    db.commit();return {"parameters":row.parameters}
+
+@router.post("/admin/recommendation-parameters/simulate")
+def admin_simulate_recommendation(data:dict,_:AdminUser=Depends(current_admin),db:Session=Depends(get_db)):
+    answers=data.get("answers") or {};defaults={"room":"living","light":"medium","direct_sun":"short","ventilation":"normal","experience":"some","care_time":"medium","watering":"regular","has_pet":False,"temperature":"normal","preference":"any"};answers={**defaults,**answers}
+    if answers.get("has_pet") in ("yes","no"):answers["has_pet"]=answers["has_pet"]=="yes"
+    params=_algorithm_parameters(db);weights={q.code:float(q.weight) for q in db.scalars(select(QuestionnaireQuestion).where(QuestionnaireQuestion.enabled==True)).all()}
+    recommended=[];excluded=[]
+    for plant in db.scalars(select(PlantSpecies).where(PlantSpecies.status=="published").order_by(PlantSpecies.id)).all():
+        detail=_score_plant(answers,plant,params,weights);item={"plant_id":plant.id,"plant_name":plant.common_name,**detail}
+        (excluded if detail["excluded"] else recommended).append(item)
+    recommended.sort(key=lambda item:(-item["final_score"],item["plant_id"]));return {"recommended":recommended[:int(params["result_count"])],"excluded":excluded}
+
+@router.post("/admin/questionnaire/questions",status_code=201)
+def admin_create_question(data:dict,_:AdminUser=Depends(current_admin),db:Session=Depends(get_db)):
+    title=str(data.get("title","")).strip(); options=data.get("options") or []
+    if not title or len(options)<2: raise HTTPException(400,"题目名称不能为空，且至少需要两个选项")
+    questions=list(db.scalars(select(QuestionnaireQuestion).where(QuestionnaireQuestion.enabled==True)).all())
+    new_count=len(questions)+1; new_weight=round(1/new_count,4)
+    for q in questions:q.weight=new_weight
+    code=f"question_{int(_time.time()*1000)}"
+    question=QuestionnaireQuestion(code=code,title=title,description=data.get("description"),icon=data.get("icon") or "🌱",weight=round(1-new_weight*len(questions),4),sort_order=len(questions)+1,enabled=True)
+    db.add(question);db.flush()
+    for i,item in enumerate(options,1):
+        label=str(item.get("label","")).strip()
+        if not label: raise HTTPException(400,"选项名称不能为空")
+        db.add(QuestionnaireOption(question_id=question.id,code=f"option_{i}",label=label,sort_order=i,plant_scores=item.get("plant_scores") or {}))
+    db.commit();db.refresh(question);return _question_payload(db,question)
+
+@router.put("/admin/questionnaire/questions/{question_id}")
+def admin_update_question(question_id:int,data:dict,_:AdminUser=Depends(current_admin),db:Session=Depends(get_db)):
+    question=db.get(QuestionnaireQuestion,question_id)
+    if not question:raise HTTPException(404,"题目不存在")
+    title=str(data.get("title","")).strip();options=data.get("options") or []
+    if not title or len(options)<2:raise HTTPException(400,"题目名称不能为空，且至少需要两个选项")
+    question.title=title;question.description=data.get("description");question.icon=data.get("icon") or "🌱";question.sort_order=int(data.get("sort_order",question.sort_order))
+    old={o.id:o for o in db.scalars(select(QuestionnaireOption).where(QuestionnaireOption.question_id==question_id)).all()}
+    kept=set()
+    for i,item in enumerate(options,1):
+        option=old.get(item.get("id"))
+        if option:kept.add(option.id)
+        else:option=QuestionnaireOption(question_id=question_id,code=f"option_{int(_time.time()*1000)}_{i}");db.add(option)
+        option.label=str(item.get("label","")).strip();option.sort_order=i;option.plant_scores=item.get("plant_scores") or {}
+        if not option.label:raise HTTPException(400,"选项名称不能为空")
+    for oid,option in old.items():
+        if oid not in kept:db.delete(option)
+    db.commit();db.refresh(question);return _question_payload(db,question)
+
+@router.put("/admin/questionnaire/weights")
+def admin_update_weights(data:dict,_:AdminUser=Depends(current_admin),db:Session=Depends(get_db)):
+    weights=data.get("weights") or []
+    total=sum(float(item.get("weight",0)) for item in weights)
+    if abs(total-1)>0.0001:raise HTTPException(400,f"所有题目权重之和必须等于 1，当前为 {total:.4f}")
+    for item in weights:
+        value=float(item["weight"])
+        if value<=0 or value>1:raise HTTPException(400,"每道题权重必须大于 0 且不超过 1")
+        question=db.get(QuestionnaireQuestion,int(item["id"]))
+        if question:question.weight=value;question.sort_order=int(item.get("sort_order",question.sort_order))
+    db.commit();return {"total":1}
+
+@router.delete("/admin/questionnaire/questions/{question_id}",status_code=204)
+def admin_delete_question(question_id:int,_:AdminUser=Depends(current_admin),db:Session=Depends(get_db)):
+    question=db.get(QuestionnaireQuestion,question_id)
+    if not question:raise HTTPException(404,"题目不存在")
+    db.execute(delete(QuestionnaireOption).where(QuestionnaireOption.question_id==question_id));db.delete(question);db.flush()
+    remaining=list(db.scalars(select(QuestionnaireQuestion).where(QuestionnaireQuestion.enabled==True)).all())
+    if not remaining:raise HTTPException(400,"至少保留一道题目")
+    total=sum(float(q.weight) for q in remaining)
+    for q in remaining:q.weight=float(q.weight)/total
+    db.commit();return Response(status_code=204)
+
+
+def _admin_plant_out(species: PlantSpecies, card: PlantRecommendationCard | None) -> PlantAdminOut:
+    base = PlantOut.model_validate(species).model_dump()
+    base.pop("light_care", None)
+    card_values = {field: getattr(card, field) for field in (
+        "subtitle", "badge", "intro", "light_care", "water_care", "temperature_care", "fertilizer_care",
+        "pruning_care", "tip", "image_key", "theme_code", "recommendation_stars"
+    )} if card else {}
+    return PlantAdminOut(**base, status=species.status, **card_values)
+
+
+@router.get("/admin/plants", response_model=list[PlantAdminOut])
+def admin_plants(q: str | None = Query(None), _: AdminUser = Depends(current_admin), db: Session = Depends(get_db)):
+    stmt = select(PlantSpecies)
+    if q: stmt = stmt.where(PlantSpecies.common_name.like(f"%{q}%"))
+    species_list = list(db.scalars(stmt.order_by(PlantSpecies.id.desc())).all())
+    cards = _contents(db, [species.id for species in species_list])
+    return [_admin_plant_out(species, cards.get(species.id)) for species in species_list]
+
+
+@router.post("/admin/plants", response_model=PlantAdminOut, status_code=201)
+def create_admin_plant(data: PlantAdminIn, _: AdminUser = Depends(current_admin), db: Session = Depends(get_db)):
+    if data.water_interval_min_days > data.water_interval_max_days: raise HTTPException(422, "最短浇水周期不能大于最长周期")
+    if data.temperature_min > data.temperature_max: raise HTTPException(422, "最低温度不能大于最高温度")
+    species = PlantSpecies(**data.model_dump(exclude={"subtitle", "badge", "intro", "light_care", "water_care", "temperature_care", "fertilizer_care", "pruning_care", "tip", "image_key", "theme_code", "recommendation_stars"}))
+    db.add(species); db.flush()
+    card = PlantRecommendationCard(species_id=species.id, **data.model_dump(include={"subtitle", "badge", "intro", "light_care", "water_care", "temperature_care", "fertilizer_care", "pruning_care", "tip", "image_key", "theme_code", "recommendation_stars"}))
+    db.add(card); db.commit(); db.refresh(species)
+    return _admin_plant_out(species, card)
+
+
+@router.put("/admin/plants/{plant_id}", response_model=PlantAdminOut)
+def update_admin_plant(plant_id: int, data: PlantAdminIn, _: AdminUser = Depends(current_admin), db: Session = Depends(get_db)):
+    if data.water_interval_min_days > data.water_interval_max_days: raise HTTPException(422, "最短浇水周期不能大于最长周期")
+    if data.temperature_min > data.temperature_max: raise HTTPException(422, "最低温度不能大于最高温度")
+    species = db.get(PlantSpecies, plant_id)
+    if not species: raise HTTPException(404, "植物不存在")
+    values = data.model_dump()
+    card_fields = {"subtitle", "badge", "intro", "light_care", "water_care", "temperature_care", "fertilizer_care", "pruning_care", "tip", "image_key", "theme_code", "recommendation_stars"}
+    for key, value in values.items():
+        if key not in card_fields: setattr(species, key, value)
+    card = db.get(PlantRecommendationCard, plant_id)
+    if not card:
+        card = PlantRecommendationCard(species_id=plant_id); db.add(card)
+    for key in card_fields: setattr(card, key, values[key])
+    db.commit(); db.refresh(species)
+    return _admin_plant_out(species, card)
+
+
+@router.delete("/admin/plants/{plant_id}", status_code=204)
+def delete_admin_plant(plant_id: int, _: AdminUser = Depends(current_admin), db: Session = Depends(get_db)):
+    species = db.get(PlantSpecies, plant_id)
+    if not species: raise HTTPException(404, "植物不存在")
+    references = db.scalar(select(UserPlant.id).where(UserPlant.species_id == plant_id).limit(1)) or db.scalar(select(SavedRecommendation.id).where(SavedRecommendation.species_id == plant_id).limit(1))
+    if references: raise HTTPException(409, "该植物已被用户档案或收藏引用，不能删除；请改为下架")
+    card = db.get(PlantRecommendationCard, plant_id)
+    if card: db.delete(card)
+    db.delete(species); db.commit()
+    return Response(status_code=204)
+
+
+# ==================== 微信订阅消息发送（供定时任务调用，不是 HTTP 接口） ====================
+
+_SUBSCRIBE_TEMPLATE_ID = "gMcTRqn6EST2x2gMaNCKGGJLzadLGQWAnzv7Uwp-VdQ"
+_wechat_token_cache: dict = {"token": None, "expires_at": 0}
+
+
+def _get_wechat_access_token() -> str | None:
+    settings = get_settings()
+    if not settings.wechat_app_id or not settings.wechat_app_secret:
+        return None
+    now = _time.time()
+    if _wechat_token_cache["token"] and _wechat_token_cache["expires_at"] > now + 60:
+        return _wechat_token_cache["token"]
+    try:
+        resp = httpx.get("https://api.weixin.qq.com/cgi-bin/token", params={
+            "grant_type": "client_credential",
+            "appid": settings.wechat_app_id,
+            "secret": settings.wechat_app_secret,
+        }, timeout=10.0)
+        data = resp.json()
+        token = data.get("access_token")
+        if not token:
+            return None
+        _wechat_token_cache["token"] = token
+        _wechat_token_cache["expires_at"] = now + data.get("expires_in", 7200)
+        return token
+    except Exception:
+        return None
+
+
+def _truncate(text: str, limit: int = 20) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+_CARE_TYPE_LABEL = {"watering": "浇水", "setup": "检查摆放位置"}
+
+
+def _send_care_reminder(openid: str, plant_name: str, care_type: str, remark: str, remind_time: datetime) -> bool:
+    token = _get_wechat_access_token()
+    if not token:
+        return False
+    payload = {
+        "touser": openid,
+        "template_id": _SUBSCRIBE_TEMPLATE_ID,
+        "page": "pages/home/index",
+        "data": {
+            "thing1": {"value": _truncate(plant_name)},
+            "thing2": {"value": _truncate(_CARE_TYPE_LABEL.get(care_type, care_type))},
+            "thing4": {"value": _truncate(remark or "该照顾一下它啦")},
+            "time3": {"value": remind_time.strftime("%Y-%m-%d %H:%M")},
+        },
+    }
+    try:
+        resp = httpx.post(
+            "https://api.weixin.qq.com/cgi-bin/message/subscribe/send",
+            params={"access_token": token}, json=payload, timeout=10.0,
+        )
+        return resp.json().get("errcode") == 0
+    except Exception:
+        return False
+
+
+def run_reminder_scan() -> None:
+    """定时任务入口：扫描所有开启提醒、已授权、且在允许时间段内的用户，把到期任务推送出去。
+    main.py 里用 APScheduler 每 5 分钟调用一次。"""
+    db = SessionLocal()
+    try:
+        now = datetime.now()
+        current_hm = now.strftime("%H:%M")
+        settings_list = db.scalars(
+            select(NotificationSetting).where(NotificationSetting.enabled == True, NotificationSetting.subscribed == True)
+        ).all()
+        for setting in settings_list:
+            if not (setting.start_time <= current_hm <= setting.end_time):
+                continue
+            user = db.get(User, setting.user_id)
+            if not user:
+                continue
+            due_before = now + timedelta(minutes=setting.advance_minutes)
+            tasks = db.scalars(
+                select(CareTask).join(UserPlant).where(
+                    UserPlant.user_id == user.id,
+                    UserPlant.archived == False,
+                    UserPlant.reminder_enabled == True,
+                    CareTask.status == "pending",
+                    CareTask.reminder_sent_at.is_(None),
+                    CareTask.scheduled_at <= due_before,
+                )
+            ).all()
+            for task in tasks:
+                plant = db.get(UserPlant, task.user_plant_id)
+                if not plant: continue
+                sent = _send_care_reminder(user.openid, plant.nickname, task.care_type, task.note, task.scheduled_at)
+                if sent:
+                    task.reminder_sent_at = now
+                    db.commit()
+    finally:
+        db.close()

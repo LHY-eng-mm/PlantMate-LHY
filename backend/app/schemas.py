@@ -1,0 +1,243 @@
+from datetime import date, datetime
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user_id: int
+    is_new_user: bool = False
+
+
+class DevLoginIn(BaseModel):
+    nickname: str = Field(default="演示用户", max_length=64)
+
+
+class WechatLoginIn(BaseModel):
+    code: str = Field(min_length=1, max_length=128)
+    nickname: str | None = Field(default=None, max_length=64)
+    avatar_url: str | None = Field(default=None, max_length=512)
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    nickname: str
+    avatar_url: str | None
+    created_at: datetime
+
+
+class UserUpdateIn(BaseModel):
+    nickname: str | None = Field(default=None, max_length=64)
+    avatar_url: str | None = Field(default=None, max_length=512)
+
+
+class AdminLoginIn(BaseModel):
+    username: str
+    password: str
+
+
+class PlantOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int; common_name: str; scientific_name: str; family_name: str | None
+    difficulty: str; light_level: str; water_interval_min_days: int; water_interval_max_days: int
+    temperature_min: int; temperature_max: int; pet_safe: bool; toxicity_note: str | None
+    care_summary: str; source_url: str | None
+    light_care: str | None = None
+
+
+class PlantAdminIn(BaseModel):
+    common_name: str = Field(min_length=1, max_length=80)
+    scientific_name: str = Field(min_length=1, max_length=160)
+    family_name: str | None = Field(default=None, max_length=100)
+    difficulty: str = Field(min_length=1, max_length=20)
+    light_level: str = Field(min_length=1, max_length=30)
+    water_interval_min_days: int = Field(ge=1, le=90)
+    water_interval_max_days: int = Field(ge=1, le=90)
+    temperature_min: int = Field(ge=-20, le=50)
+    temperature_max: int = Field(ge=-20, le=50)
+    pet_safe: bool = False
+    toxicity_note: str | None = Field(default=None, max_length=255)
+    care_summary: str = Field(min_length=1)
+    source_url: str | None = Field(default=None, max_length=512)
+    status: str = Field(default="published", pattern="^(published|draft|archived)$")
+    subtitle: str = Field(default="适合室内陪伴的绿色朋友", max_length=120)
+    badge: str = Field(default="新手友好", max_length=40)
+    intro: str = ""
+    light_care: str = ""
+    water_care: str = ""
+    temperature_care: str = ""
+    fertilizer_care: str = ""
+    pruning_care: str = ""
+    tip: str = ""
+    image_key: str = Field(default="plant-default", max_length=80)
+    theme_code: str = Field(default="forest", max_length=24)
+    recommendation_stars: int = Field(default=4, ge=1, le=5)
+
+
+class PlantAdminOut(PlantAdminIn):
+    id: int
+
+
+class UserPlantCreate(BaseModel):
+    species_id: int | None = None
+    custom_species_name: str | None = Field(default=None, max_length=80)
+    nickname: str = Field(min_length=1, max_length=80)
+    location_name: str = Field(min_length=1, max_length=80)
+    acquired_on: date | None = None
+
+
+class UserPlantOut(BaseModel):
+    id: int
+    species_id: int | None
+    species_name: str
+    nickname: str
+    location_name: str
+    acquired_on: date | None
+    health_status: str
+    archived: bool
+    created_at: datetime
+    photo_url: str | None
+    image_key: str
+    reminder_enabled: bool
+    care_days: int
+    water_interval_min_days: int | None = None
+    water_interval_max_days: int | None = None
+    fertilizer_frequency: str
+    personalized_care: bool = False
+
+
+class PersonalizedCarePlanIn(BaseModel):
+    watering_days: int | None = Field(default=None, ge=1, le=90)
+    fertilizing_days: int | None = Field(default=None, ge=7, le=180)
+    pruning_days: int | None = Field(default=None, ge=7, le=365)
+    repotting_days: int | None = Field(default=None, ge=30, le=730)
+
+
+class PersonalizedCarePlanOut(PersonalizedCarePlanIn):
+    enabled: bool
+
+
+class TaskOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int; user_plant_id: int; care_type: str; scheduled_at: datetime; status: str; note: str | None; completed_at: datetime | None
+
+
+class TaskItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    care_type: str
+    scheduled_at: datetime
+    status: str
+    note: str | None
+    completed_at: datetime | None
+
+
+class TaskGroupOut(BaseModel):
+    user_plant_id: int
+    nickname: str
+    image_key: str
+    tasks: list[TaskItem]
+
+
+class TaskPostponeIn(BaseModel):
+    scheduled_at: datetime
+
+
+class TaskSkipIn(BaseModel):
+    reason: str | None = Field(default=None, max_length=255)
+
+
+class QuestionnaireIn(BaseModel):
+    # 兼容旧版固定请求，同时允许新版小程序提交任意动态题目。
+    answers: dict[str, str | bool] | None = None
+    room: str | None = None; light: str | None = None; direct_sun: str | None = None
+    ventilation: str | None = None; experience: str | None = None; care_time: str | None = None
+    watering: str | None = None; has_pet: bool | None = None; temperature: str | None = None
+    preference: str | None = None
+
+
+class EnvironmentProfileOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    room: str
+    light: str
+    direct_sun: str
+    ventilation: str
+    experience: str
+    care_time: str
+    watering: str
+    has_pet: bool
+    temperature: str
+    preference: str
+    updated_at: datetime
+
+
+class RecommendationCard(BaseModel):
+    plant: PlantOut
+    score: int
+    reasons: list[str]
+    image_key: str
+    care_details: dict[str, str]
+    saved: bool = False
+    subtitle: str = ""
+    badge: str = ""
+    intro: str = ""
+    theme_code: str = "forest"
+    recommendation_stars: int = 4
+
+
+class RecommendationStatusOut(BaseModel):
+    completed: bool
+    saved_count: int
+
+
+class AskAIIn(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+    conversation_id: int | None = None
+
+
+class AskAIOut(BaseModel):
+    answer: str
+    source: str
+    conversation_id: int
+
+
+class AIConversationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    title: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class AIConversationMessageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    role: str
+    content: str
+    source: str | None
+    created_at: datetime
+
+
+class NotificationSettingOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    enabled: bool
+    subscribed: bool
+    start_time: str
+    end_time: str
+    advance_minutes: int
+
+
+class NotificationSettingIn(BaseModel):
+    enabled: bool
+    start_time: str = Field(pattern=r"^\d{2}:\d{2}$")
+    end_time: str = Field(pattern=r"^\d{2}:\d{2}$")
+    advance_minutes: int = Field(ge=0, le=1440)
+
+
+class SubscribeAckIn(BaseModel):
+    granted: bool
+
+
+class PlantReminderIn(BaseModel):
+    reminder_enabled: bool

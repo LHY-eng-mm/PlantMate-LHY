@@ -1,0 +1,52 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="loading">加载中…</view>
+  <block wx:else>
+    <view class="card">
+      <view class="row">
+        <view class="row-info">
+          <view class="row-title">养护提醒总开关</view>
+          <view class="row-desc">开启后，任务到期会通过微信服务通知提醒你</view>
+        </view>
+        <switch checked="{{enabled}}" bindchange="toggleEnabled" color="#38a871"/>
+      </view>
+    </view>
+
+    <block wx:if="{{enabled}}">
+      <view class="card">
+        <view class="row-title">提醒时间段</view>
+        <view class="time-row">
+          <picker mode="time" value="{{startTime}}" bindchange="onStartTime"><view class="time-box">{{startTime}}</view></picker>
+          <text class="dash">至</text>
+          <picker mode="time" value="{{endTime}}" bindchange="onEndTime"><view class="time-box">{{endTime}}</view></picker>
+        </view>
+        <view class="row-desc">只在这个时间段内推送提醒，避免打扰休息</view>
+      </view>
+
+      <view class="card">
+        <view class="row-title">提前提醒</view>
+        <view class="options">
+          <view class="opt {{advanceMinutes===0?'active':''}}" data-v="0" bindtap="chooseAdvance">当天提醒</view>
+          <view class="opt {{advanceMinutes===720?'active':''}}" data-v="720" bindtap="chooseAdvance">提前12小时</view>
+          <view class="opt {{advanceMinutes===1440?'active':''}}" data-v="1440" bindtap="chooseAdvance">提前1天</view>
+        </view>
+      </view>
+
+      <button class="subscribe-btn" bindtap="subscribe">{{subscribed?'重新授权提醒':'开启微信提醒授权'}}</button>
+      <view class="row-desc center">{{subscribed?'已获得推送权限，随时可以在微信设置里关闭':'需要先授权，才能收到微信服务通知'}}</view>
+
+      <view class="section-title">按植物单独设置</view>
+      <view class="card plant-row" wx:for="{{plants}}" wx:key="id">
+        <view class="grow">
+          <view class="plant-name">{{item.nickname}}</view>
+          <view wx:if="{{item.reminder_enabled}}" class="plant-plan">
+            <view class="plan-line"><text class="plan-dot water"></text>浇水：{{item.watering_frequency}}</view>
+            <view wx:if="{{item.fertilizer_frequency}}" class="plan-line"><text class="plan-dot fertilizer"></text>施肥：{{item.fertilizer_frequency}}</view>
+          </view>
+          <view wx:else class="plant-plan-off">已关闭此植物的养护提醒</view>
+        </view>
+        <switch checked="{{item.reminder_enabled}}" data-id="{{item.id}}" bindchange="togglePlant" color="#38a871"/>
+      </view>
+      <view wx:if="{{!plants.length}}" class="card empty">还没有植物，添加之后可以在这里单独设置</view>
+    </block>
+  </block>
+</view>

@@ -1,0 +1,24 @@
+.plant-item{display:flex;align-items:center;gap:24rpx;margin-top:24rpx}.plant-emoji{width:90rpx;height:90rpx;line-height:90rpx;text-align:center;border-radius:24rpx;background:linear-gradient(135deg,#e1f6e9,#fff0c9);font-size:48rpx}.plant-name{font-size:31rpx;font-weight:800}.empty-icon{font-size:70rpx;margin-bottom:14rpx}
+.plant-item{display:flex;align-items:center;gap:20rpx}
+.plant-item .grow{flex:1}
+.remove-btn{font-size:24rpx;color:#b3261e;padding:10rpx 20rpx;border:2rpx solid #f2c6c1;border-radius:99rpx;flex-shrink:0}
+.plant-item{display:flex;align-items:center;gap:20rpx}
+.plant-item .grow{flex:1;min-width:0}
+.plant-photo{width:96rpx;height:96rpx;border-radius:20rpx;flex-shrink:0}
+.muted.small{font-size:20rpx;color:#a3ada6;margin-top:4rpx}
+.remove-btn{font-size:24rpx;color:#b3261e;padding:10rpx 20rpx;border:2rpx solid #f2c6c1;border-radius:99rpx;flex-shrink:0}
+.plant-item-lg{display:flex;gap:24rpx;padding:24rpx}
+.plant-photo-lg{width:140rpx;height:140rpx;border-radius:24rpx;flex-shrink:0}
+.plant-body{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center}
+.plant-name-lg{font-size:32rpx;font-weight:900;color:#194b34;margin-bottom:6rpx}
+.muted.small{font-size:21rpx;color:#a3ada6;margin-top:6rpx}
+.plant-actions{display:flex;flex-wrap:wrap;gap:12rpx;margin-top:16rpx}
+.plan-btn{font-size:22rpx;color:#2f7d58;padding:10rpx 22rpx;border:2rpx solid #b7ddc4;border-radius:99rpx}
+.remove-btn{font-size:22rpx;color:#b3261e;padding:10rpx 22rpx;border:2rpx solid #f2c6c1;border-radius:99rpx}
+.personal-btn{font-size:22rpx;color:#80602c;padding:10rpx 22rpx;border:2rpx solid #ead7a9;border-radius:99rpx}.personal-btn.active{color:#fff;background:#d69a35;border-color:#d69a35}
+.fab-group{position:fixed;right:32rpx;bottom:calc(132rpx + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:22rpx;z-index:10}
+.fab{width:116rpx;height:116rpx;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4rpx;box-shadow:0 12rpx 30rpx rgba(40,82,61,.28)}
+.fab .fab-icon{font-size:50rpx;line-height:1}
+.fab .fab-label{font-size:18rpx;font-weight:700}
+.fab.add{background:linear-gradient(135deg,#38a871,#24704f);color:#fff}
+.fab.ai{background:#fff;color:#38a871;border:3rpx solid #38a871}
