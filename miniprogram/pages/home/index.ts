@@ -1,7 +1,19 @@
 import { ensureLogin, errorMessage, imageFor, request } from '../../utils/api';
 
 Page({
-  data:{ completed:false, saved:[] as any[], taskGroups:[] as any[], loading:true, processingTaskId:0 },
+  data:{
+    completed:false, saved:[] as any[], taskGroups:[] as any[], loading:true, processingTaskId:0,
+    bannerList:[
+      { src:'/assets/banner/banner-01.jpg' },
+      { src:'/assets/banner/banner-02.jpg' },
+      { src:'/assets/banner/banner-03.jpg' },
+      { src:'/assets/banner/banner-04.jpg' },
+      { src:'/assets/banner/banner-05.jpg' }
+    ] as any[]
+  },
+  onBannerTap(e:any){
+    // 预留：后续在这里加轮播图点击跳转逻辑
+  },
   async onShow(){
     this.setData({loading:true});
     try{
