@@ -1,43 +1,59 @@
 <view class="login-page">
   <view class="hero">
     <view class="brand-mark">
-      <text>🌿</text>
+      <pm-icon name="leaf" tone="white" size="56"/>
     </view>
     <view class="title">PlantMate</view>
     <view class="subtitle">让每一盆绿意，都被温柔照顾</view>
   </view>
 
   <view class="features">
-    <view class="feature-item"><text class="feature-icon">✨</text><text>10 秒测评，找到最适合你家的植物</text></view>
-    <view class="feature-item"><text class="feature-icon">💧</text><text>按植物习性自动生成浇水施肥计划</text></view>
-    <view class="feature-item"><text class="feature-icon">🔔</text><text>任务到期提醒，再也不会忘记养护</text></view>
+    <view class="feature-item">
+      <view class="feature-icon"><pm-icon name="sparkle" tone="green" size="36"/></view>
+      <view class="feature-text">
+        <view class="feature-title">10 题精准选配</view>
+        <view class="feature-sub">结合光照、通风与宠物安全</view>
+      </view>
+    </view>
+    <view class="feature-item">
+      <view class="feature-icon"><pm-icon name="calendar" tone="green" size="36"/></view>
+      <view class="feature-text">
+        <view class="feature-title">专业养护计划</view>
+        <view class="feature-sub">按植物品种生成每日任务</view>
+      </view>
+    </view>
+    <view class="feature-item">
+      <view class="feature-icon"><pm-icon name="sun" tone="green" size="36"/></view>
+      <view class="feature-text">
+        <view class="feature-title">会看天气的提醒</view>
+        <view class="feature-sub">高温降雨自动提示调整</view>
+      </view>
+    </view>
   </view>
 
   <view class="agreement" bindtap="toggle">
-    <view class="checkbox {{agreed?'checked':''}}"></view>
-    <text>我已阅读并同意《用户协议》与《隐私政策》</text>
+    <view class="checkbox {{agreed?'checked':''}} {{shaking?'shaking':''}}">
+      <pm-icon wx:if="{{agreed}}" name="check" tone="white" size="24"/>
+    </view>
+    <text class="agreement-text">我已阅读并同意<text class="agreement-link">《用户协议》</text>与<text class="agreement-link">《隐私政策》</text></text>
   </view>
+  <view wx:if="{{agreedError}}" class="agreement-error">请先阅读并同意协议</view>
 
   <button class="login-btn" loading="{{loading}}" bindtap="openSheet">微信授权登录</button>
 
-  <view wx:if="{{sheetVisible}}" class="mask" bindtap="closeSheet"></view>
+  <view class="mask {{sheetVisible?'show':''}}" bindtap="closeSheet"></view>
   <view class="sheet {{sheetVisible?'show':''}}">
     <view class="sheet-handle"></view>
-    <view class="sheet-heading">
-      <view class="sheet-title">完善你的资料</view>
-      <view class="sheet-sub">用于创建专属植物养护档案</view>
-    </view>
-    <view class="profile-form">
+    <view class="sheet-avatar-wrap">
       <button class="avatar-picker" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar">
         <image class="avatar-preview" src="{{avatarUrl||defaultAvatar}}" mode="aspectFill"/>
-        <view class="avatar-edit">更换</view>
       </button>
-      <view class="form-main">
-        <view class="field-label">昵称</view>
-        <input class="nickname-input" type="nickname" placeholder="给自己起个好听的昵称" value="{{nickname}}" bindinput="onNicknameInput" maxlength="20"/>
-      </view>
+      <view class="avatar-hint">点击更换头像</view>
     </view>
-    <view class="sheet-note">头像和昵称仅用于展示你的个人养护档案</view>
+    <view class="field-label">昵称</view>
+    <input class="nickname-input" type="nickname" placeholder="给自己起个好听的昵称" value="{{nickname}}" bindinput="onNicknameInput" maxlength="20"/>
+    <view class="sheet-desc">头像和昵称仅用于展示你的个人养护档案</view>
     <button class="confirm-btn" loading="{{loading}}" bindtap="login">完成并登录</button>
+    <view class="skip-btn" bindtap="skipProfile">跳过，稍后完善</view>
   </view>
 </view>

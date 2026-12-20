@@ -1,54 +1,91 @@
 <view class="page">
-  <view class="banner-wrap">
-    <swiper class="banner-swiper" autoplay="{{true}}" circular="{{true}}" interval="3000" duration="500" indicator-dots="{{true}}" indicator-color="rgba(255,255,255,0.55)" indicator-active-color="#287856" bindtap="onBannerTap">
-      <swiper-item wx:for="{{bannerList}}" wx:key="src">
-        <image class="banner-img" src="{{item.src}}" mode="aspectFill"/>
-      </swiper-item>
-    </swiper>
-  </view>
+  <view wx:if="{{showRefreshBanner}}" class="refresh-banner" bindtap="retryRefresh">内容刷新失败，点击重试</view>
 
-  <view wx:if="{{!completed}}" class="hero">
-    <view class="hello">你好，植物搭子 🌿</view>
-    <view class="title">让每一盆绿意，都被温柔照顾</view>
-    <view class="subtitle">回答 10 个小问题，为你的空间找到真正合适的植物。</view>
-    <button class="quiz-btn" bindtap="goQuiz">✨ 开始植物适配测评</button>
-  </view>
-
-  <block wx:else>
-    <view class="section-title">今日养护</view>
-    <view wx:if="{{loading}}" class="card">正在加载…</view>
-    <view wx:elif="{{!taskGroups.length}}" class="card empty">今天没有待办，享受你的绿色时光吧 ☀️</view>
-    <view class="task-group" wx:for="{{taskGroups}}" wx:key="user_plant_id">
-      <view class="group-head">
-        <image class="group-avatar" src="{{item.image}}" mode="aspectFill"/>
-        <view class="group-name">{{item.nickname}}</view>
+  <!-- 未测评：引导卡 -->
+  <block wx:if="{{completed===false}}">
+    <view class="guide-card">
+      <view class="guide-title">先认识你的空中花园</view>
+      <view class="guide-sub">回答 10 个小问题，即可获得专属植物选配</view>
+      <button class="guide-btn" bindtap="goQuiz">开始 10 题测评</button>
+      <view class="guide-points">
+        <view class="guide-point">约 2 分钟</view>
+        <view class="guide-point">结合光照 · 通风 · 宠物</view>
+        <view class="guide-point">可随时修改</view>
       </view>
-      <view class="task-row" wx:for="{{item.tasks}}" wx:for-item="task" wx:key="id">
-        <text class="task-icon">{{task.care_type==='setup'?'🌱':'💧'}}</text>
-        <text class="task-label">{{task.action_label}}</text>
-        <view wx:if="{{task.status!=='completed'&&task.status!=='skipped'&&processingTaskId!==task.id}}" class="task-actions">
-          <text class="mini-btn done" data-id="{{task.id}}" catchtap="complete">完成</text>
-          <text class="mini-btn postpone" data-id="{{task.id}}" catchtap="postpone">延期</text>
-          <text class="mini-btn skip" data-id="{{task.id}}" catchtap="skip">跳过</text>
-        </view>
-        <text wx:elif="{{processingTaskId===task.id}}" class="task-done">处理中…</text>
-        <text wx:elif="{{task.status==='completed'}}" class="task-done">✓ 已完成</text>
-        <text wx:else class="task-done skip">已跳过</text>
+    </view>
+  </block>
+
+  <!-- 无缓存加载 / 错误 -->
+  <block wx:elif="{{completed===null}}">
+    <pm-skeleton wx:if="{{status==='loading'}}" type="home"/>
+    <pm-state wx:elif="{{status==='error'}}" type="error" bind:action="retryRefresh"/>
+  </block>
+
+  <!-- 已测评：内容 -->
+  <block wx:else>
+    <view class="greeting-row">
+      <text class="greeting-name">你好，{{nickname}}</text>
+      <text class="greeting-date">{{todayLabel}}</text>
+    </view>
+
+    <view class="care-header">
+      <text class="care-title">今日养护</text>
+      <view class="count-pill {{pendingTotal>0?'has':'clear'}}">
+        <text>{{pendingTotal>0 ? pendingTotal+' 项待办' : '今日已清空'}}</text>
       </view>
     </view>
 
-    <view class="section-head"><view class="section-title">为你推荐</view><view class="more" bindtap="goRecommend">查看全部 ›</view></view>
+    <view wx:if="{{allDone}}" class="celebrate-card">
+      <view class="celebrate-icon"><pm-icon name="leaf" tone="green" size="96"/></view>
+      <view class="celebrate-text">
+        <view class="celebrate-title">今天的花园都照顾好啦</view>
+        <view class="celebrate-sub">休息一下，明天继续</view>
+      </view>
+    </view>
+
+    <view wx:if="{{taskGroups.length}}" class="task-group" wx:for="{{taskGroups}}" wx:for-item="group" wx:key="user_plant_id">
+      <view class="group-head" data-id="{{group.user_plant_id}}" data-name="{{group.nickname}}" bindtap="openCarePlan">
+        <image class="group-avatar" src="{{group.image}}" mode="aspectFill"/>
+        <view class="group-info">
+          <view class="group-name">{{group.nickname}}</view>
+          <view class="group-sub">{{group.pending}} 项待处理</view>
+        </view>
+      </view>
+      <view class="task-row" wx:for="{{group.tasks}}" wx:for-item="task" wx:key="id">
+        <view class="task-icon-wrap">
+          <pm-icon wx:if="{{task.status==='completed'}}" name="check" tone="green" size="32"/>
+          <pm-icon wx:else name="{{task.icon}}" tone="{{task.status==='skipped'?'gray':'green'}}" size="32"/>
+        </view>
+        <view class="task-main">
+          <view class="task-label {{task.status==='completed'||task.status==='skipped'?'is-done':''}}">{{task.label}}</view>
+          <view class="task-sub">{{task.status==='skipped' ? '已跳过' : task.sub}}</view>
+        </view>
+        <view wx:if="{{task.status==='pending'||task.status==='postponed'}}" class="task-actions">
+          <view class="task-done-btn {{processingTaskId===task.id?'is-loading':''}}" data-id="{{task.id}}" catchtap="complete">{{processingTaskId===task.id?'处理中':'完成'}}</view>
+          <view class="task-more" data-id="{{task.id}}" data-plant="{{group.user_plant_id}}" data-name="{{group.nickname}}" catchtap="onTaskMore">
+            <pm-icon name="more" tone="gray" size="40"/>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <pm-state wx:if="{{!taskGroups.length}}" type="empty" title="今天没有待办" desc="可以检查一下叶片，或看看养护日历"/>
+
+    <view class="section-head">
+      <view class="section-title">我的心愿单</view>
+      <view class="more" bindtap="goRecommend">查看全部 ›</view>
+    </view>
     <view wx:if="{{saved.length}}" class="saved-list">
-      <view wx:for="{{saved}}" wx:key="plant.id" class="saved-card-compact" data-id="{{item.plant.id}}" bindtap="openPlant">
+      <view class="saved-card" wx:for="{{saved}}" wx:for-item="item" wx:key="id" data-id="{{item.id}}" bindtap="openPlant">
         <image class="saved-thumb" src="{{item.image}}" mode="aspectFill"/>
         <view class="saved-info">
           <view class="saved-name">{{item.plant.common_name}}</view>
           <view class="saved-subtitle">{{item.subtitle}}</view>
-          <view class="mini-care">💧 {{item.plant.water_interval_min_days}}–{{item.plant.water_interval_max_days}} 天检查盆土</view>
+          <view class="saved-cycle">每 {{item.plant.water_interval_min_days}}–{{item.plant.water_interval_max_days}} 天浇一次水</view>
         </view>
-        <view class="detail-arrow">›</view>
+        <pm-icon name="chevron-right" tone="gray" size="32"/>
       </view>
     </view>
-    <view wx:else class="card empty"><view class="empty-icon">🪴</view><view>还没有导入推荐植物</view><view class="muted">去"推荐"页看看，点击卡片上的"一键导入"</view></view>
+    <pm-state wx:else type="empty" title="还没有心仪的植物" desc="做个测评，看看哪盆最适合你的家" actionText="去推荐页看看" bind:action="goRecommend"/>
   </block>
 </view>

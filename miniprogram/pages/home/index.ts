@@ -1,132 +1,254 @@
 import { ensureLogin, errorMessage, imageFor, request } from '../../utils/api';
 
+const CACHE_KEY = 'pm_home_cache_v1';
+
+const CARE_ICON: Record<string, string> = {
+  watering: 'drop',
+  fertilizing: 'flask',
+  pruning: 'scissors',
+  repotting: 'repot',
+  setup: 'wind',
+};
+
+const CARE_LABEL: Record<string, string> = {
+  watering: '浇水',
+  fertilizing: '施肥',
+  pruning: '修剪',
+  repotting: '换盆',
+  setup: '检查摆放位置',
+};
+
 Page({
-  data:{
-    completed:false, saved:[] as any[], taskGroups:[] as any[], loading:true, processingTaskId:0,
-    bannerList:[
-      { src:'/assets/banner/banner-01.jpg' },
-      { src:'/assets/banner/banner-02.jpg' },
-      { src:'/assets/banner/banner-03.jpg' },
-      { src:'/assets/banner/banner-04.jpg' },
-      { src:'/assets/banner/banner-05.jpg' }
-    ] as any[]
+  data: {
+    completed: null as null | boolean,
+    status: 'loading' as 'loading' | 'error' | 'done',
+    nickname: '植物搭子',
+    todayLabel: '',
+    taskGroups: [] as any[],
+    saved: [] as any[],
+    pendingTotal: 0,
+    allDone: false,
+    showRefreshBanner: false,
+    processingTaskId: 0,
   },
-  onBannerTap(e:any){
-    // 预留：后续在这里加轮播图点击跳转逻辑
+
+  async onShow() {
+    this.updateToday();
+    const cached = wx.getStorageSync(CACHE_KEY);
+    if (cached && typeof cached.completed === 'boolean') {
+      this.setData({
+        completed: cached.completed,
+        taskGroups: cached.taskGroups || [],
+        saved: cached.saved || [],
+        nickname: cached.nickname || this.data.nickname,
+        status: 'done',
+        showRefreshBanner: false,
+      });
+      this.recomputeStats();
+      this.updateBadge();
+    } else {
+      this.setData({ completed: null, status: 'loading', taskGroups: [], saved: [], showRefreshBanner: false });
+    }
+    this.refresh();
   },
-  async onShow(){
-    this.setData({loading:true});
-    try{
+
+  updateToday() {
+    const now = new Date();
+    const week = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+    this.setData({ todayLabel: `${now.getMonth() + 1}月${now.getDate()}日 ${week[now.getDay()]}` });
+  },
+
+  writeCache(payload: any) {
+    try { wx.setStorageSync(CACHE_KEY, payload); } catch (_) {}
+  },
+
+  async refresh() {
+    try {
       await ensureLogin();
-      const status = await request<any>('/me/recommendations/status');
-      if(!status.completed){
-        this.setData({completed:false, saved:[], taskGroups:[]});
+      const [status, me] = await Promise.all([
+        request<any>('/me/recommendations/status'),
+        request<any>('/me').catch(() => null),
+      ]);
+      if (me && me.nickname) this.setData({ nickname: me.nickname });
+      if (!status.completed) {
+        const payload = { completed: false, taskGroups: [], saved: [], nickname: this.data.nickname };
+        this.setData({ ...payload, status: 'done', showRefreshBanner: false });
+        this.writeCache(payload);
+        this.recomputeStats();
+        this.updateBadge();
         return;
       }
       const [saved, taskGroups] = await Promise.all([
         request<any[]>('/me/recommendations/saved'),
-        request<any[]>('/me/tasks')
+        request<any[]>('/me/tasks'),
       ]);
-      this.setData({
-        completed:true,
-        saved: saved.map((item:any)=>({...item, image: imageFor(item.image_key)})),
-        taskGroups: taskGroups.map((group:any)=>({
-          ...group,
-          image: imageFor(group.image_key),
-          tasks: group.tasks.map((task:any)=>({...task, action_label:this.taskAction(task)})),
-        }))
-      });
+      const mapped = this.mapData(saved, taskGroups);
+      const payload = { completed: true, taskGroups: mapped.taskGroups, saved: mapped.saved };
+      this.setData({ ...payload, status: 'done', showRefreshBanner: false });
+      this.writeCache(payload);
+      this.recomputeStats();
       this.updateBadge();
-    }catch(error){
-      wx.showToast({title:errorMessage(error,'加载首页失败'),icon:'none'});
-    }finally{
-      this.setData({loading:false});
+    } catch (error) {
+      if (this.data.completed === true) {
+        this.setData({ status: 'done', showRefreshBanner: true });
+      } else if (this.data.completed === false) {
+        this.setData({ status: 'done', showRefreshBanner: false });
+      } else {
+        this.setData({ status: 'error', showRefreshBanner: false });
+      }
     }
   },
-  updateBadge(){
-    try{
-      const pendingCount = this.data.taskGroups.reduce((sum:number, g:any) =>
-        sum + g.tasks.filter((t:any)=>t.status!=='completed'&&t.status!=='skipped').length, 0);
-      if(pendingCount > 0){
-        wx.setTabBarBadge({index:0, text:String(pendingCount)});
-      }else{
-        wx.removeTabBarBadge({index:0});
-      }
-    }catch(_){ /* tabBar 角标接口偶尔在非 tabBar 页面上下文报错，忽略即可 */ }
+
+  retryRefresh() {
+    this.setData({ showRefreshBanner: false });
+    if (this.data.completed === null) this.setData({ status: 'loading' });
+    this.refresh();
   },
-  goQuiz(){ wx.navigateTo({url:'/pages/questionnaire/index'}); },
-  goRecommend(){ wx.switchTab({url:'/pages/recommend/index'}); },
-  openPlant(e:any){
+
+  mapData(saved: any[], taskGroups: any[]) {
+    return {
+      saved: saved.map((item: any) => ({ ...item, id: item.plant.id, image: imageFor(item.image_key) })),
+      taskGroups: taskGroups.map((group: any) => {
+        const tasks = group.tasks.map((task: any) => ({
+          ...task,
+          icon: CARE_ICON[task.care_type] || 'leaf',
+          label: CARE_LABEL[task.care_type] || '养护任务',
+          sub: task.note || this.timeLabel(task.scheduled_at),
+        }));
+        const pending = tasks.filter((t: any) => t.status === 'pending' || t.status === 'postponed').length;
+        return { ...group, image: imageFor(group.image_key), tasks, pending };
+      }),
+    };
+  },
+
+  timeLabel(scheduledAt: string) {
+    if (!scheduledAt) return '';
+    const d = new Date(scheduledAt);
+    if (isNaN(d.getTime())) return '';
+    const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const now = new Date();
+    if (d.toDateString() === now.toDateString()) return `今天 ${hm}`;
+    return `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`;
+  },
+
+  recomputeStats() {
+    const pendingTotal = this.data.taskGroups.reduce((sum: number, g: any) => sum + (g.pending || 0), 0);
+    const allDone = this.data.taskGroups.length > 0 && pendingTotal === 0;
+    this.setData({ pendingTotal, allDone });
+  },
+
+  updateBadge() {
+    try {
+      const pendingCount = this.data.taskGroups.reduce((sum: number, g: any) =>
+        sum + g.tasks.filter((t: any) => t.status !== 'completed' && t.status !== 'skipped').length, 0);
+      if (pendingCount > 0) wx.setTabBarBadge({ index: 0, text: String(pendingCount) });
+      else wx.removeTabBarBadge({ index: 0 });
+    } catch (_) {}
+  },
+
+  goQuiz() { wx.navigateTo({ url: '/pages/questionnaire/index' }); },
+  goRecommend() { wx.switchTab({ url: '/pages/recommend/index' }); },
+
+  openPlant(e: any) {
     const id = Number(e.currentTarget.dataset.id);
-    const item = this.data.saved.find((s:any)=>s.plant.id===id);
-    wx.navigateTo({url:`/pages/plant-detail/index?id=${id}&saved=${item&&item.saved?1:0}`});
+    const item = this.data.saved.find((s: any) => s.id === id);
+    wx.navigateTo({ url: `/pages/plant-detail/index?id=${id}&saved=${item && item.saved ? 1 : 0}` });
   },
-  updateTask(id:number, patch:any){
-    this.setData({
-      taskGroups: this.data.taskGroups.map((group:any)=>({
-        ...group,
-        tasks: group.tasks.map((t:any)=>t.id===id?{...t,...patch}:t)
-      }))
-    }, () => this.updateBadge());
-  },
-  taskAction(task:any){
-    const actions:any={watering:'浇水：检查盆土干湿后浇透',fertilizing:'施肥：补充稀释肥液',pruning:'修剪：清理枯黄叶片',repotting:'换盆：检查根系与盆土'};
-    return task.note || actions[task.care_type] || '完成本次养护操作';
-  },
-  async complete(e:any){
+
+  openCarePlan(e: any) {
     const id = Number(e.currentTarget.dataset.id);
-    if(this.data.processingTaskId===id) return;
-    this.setData({processingTaskId:id});
-    try{
-      await request(`/me/tasks/${id}/complete`,'POST');
-      this.updateTask(id, {status:'completed'});
-    }catch(error){
-      wx.showToast({title:errorMessage(error,'操作失败'),icon:'none'});
-    }finally{this.setData({processingTaskId:0});}
+    const name = e.currentTarget.dataset.name || '';
+    this.goCarePlan(id, name);
   },
-  postpone(e:any){
+
+  goCarePlan(id: number, name: string) {
+    wx.navigateTo({ url: `/pages/care-plan/index?id=${id}&nickname=${encodeURIComponent(name)}` });
+  },
+
+  onTaskMore(e: any) {
     const id = Number(e.currentTarget.dataset.id);
-    if(this.data.processingTaskId===id) return;
-    wx.showModal({
-      title:'延期任务',
-      content:'延期 3 天后再提醒你完成这项养护？',
-      confirmText:'延期 3 天',
-      success: async (r) => {
-        if(!r.confirm) return;
-        this.setData({processingTaskId:id});
-        try{
-          const newDate = new Date(Date.now() + 3*24*60*60*1000).toISOString();
-          await request(`/me/tasks/${id}/postpone`,'POST',{scheduled_at:newDate});
-          this.setData({
-            taskGroups: this.data.taskGroups
-              .map((group:any)=>({...group, tasks: group.tasks.filter((t:any)=>t.id!==id)}))
-              .filter((group:any)=>group.tasks.length)
-          }, () => this.updateBadge());
-          wx.showToast({title:'已延期 3 天',icon:'success'});
-        }catch(error){
-          wx.showToast({title:errorMessage(error,'延期失败'),icon:'none'});
-        }finally{this.setData({processingTaskId:0});}
-      }
+    const plant = Number(e.currentTarget.dataset.plant);
+    const name = e.currentTarget.dataset.name || '';
+    wx.showActionSheet({
+      itemList: ['延期 3 天', '跳过这次', '查看养护计划'],
+      success: (res) => {
+        if (res.tapIndex === 0) this.postpone(id);
+        else if (res.tapIndex === 1) this.skip(id);
+        else if (res.tapIndex === 2) this.goCarePlan(plant, name);
+      },
     });
   },
-  skip(e:any){
-    const id = Number(e.currentTarget.dataset.id);
-    if(this.data.processingTaskId===id) return;
-    wx.showModal({
-      title:'跳过任务',
-      content:'确定跳过这项养护任务吗？',
-      confirmColor:'#b3261e',
-      success: async (r) => {
-        if(!r.confirm) return;
-        this.setData({processingTaskId:id});
-        try{
-          await request(`/me/tasks/${id}/skip`,'POST',{});
-          this.updateTask(id, {status:'skipped'});
-          wx.showToast({title:'已跳过',icon:'success'});
-        }catch(error){
-          wx.showToast({title:errorMessage(error,'操作失败'),icon:'none'});
-        }finally{this.setData({processingTaskId:0});}
-      }
+
+  updateTask(id: number, patch: any) {
+    const taskGroups = this.data.taskGroups.map((group: any) => {
+      const tasks = group.tasks.map((t: any) => (t.id === id ? { ...t, ...patch } : t));
+      return { ...group, tasks, pending: tasks.filter((t: any) => t.status === 'pending' || t.status === 'postponed').length };
     });
-  }
+    this.setData({ taskGroups }, () => { this.recomputeStats(); this.updateBadge(); });
+  },
+
+  removeTask(id: number) {
+    const taskGroups = this.data.taskGroups
+      .map((group: any) => {
+        const tasks = group.tasks.filter((t: any) => t.id !== id);
+        return { ...group, tasks, pending: tasks.filter((t: any) => t.status === 'pending' || t.status === 'postponed').length };
+      })
+      .filter((group: any) => group.tasks.length);
+    this.setData({ taskGroups }, () => { this.recomputeStats(); this.updateBadge(); });
+  },
+
+  async complete(e: any) {
+    const id = Number(e.currentTarget.dataset.id);
+    if (this.data.processingTaskId === id) return;
+    this.setData({ processingTaskId: id });
+    try {
+      await request(`/me/tasks/${id}/complete`, 'POST');
+      try { wx.vibrateShort({ type: 'light' }); } catch (_) {}
+      this.updateTask(id, { status: 'completed' });
+      wx.showToast({ title: '已完成', icon: 'success' });
+    } catch (error) {
+      wx.showToast({ title: errorMessage(error, '操作失败'), icon: 'none' });
+    } finally { this.setData({ processingTaskId: 0 }); }
+  },
+
+  postpone(id: number) {
+    if (this.data.processingTaskId === id) return;
+    wx.showModal({
+      title: '延期任务',
+      content: '延期 3 天后再提醒你完成这项养护？',
+      confirmText: '延期 3 天',
+      success: async (r) => {
+        if (!r.confirm) return;
+        this.setData({ processingTaskId: id });
+        try {
+          const newDate = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+          await request(`/me/tasks/${id}/postpone`, 'POST', { scheduled_at: newDate });
+          this.removeTask(id);
+          wx.showToast({ title: '已延期 3 天', icon: 'success' });
+        } catch (error) {
+          wx.showToast({ title: errorMessage(error, '延期失败'), icon: 'none' });
+        } finally { this.setData({ processingTaskId: 0 }); }
+      },
+    });
+  },
+
+  skip(id: number) {
+    if (this.data.processingTaskId === id) return;
+    wx.showModal({
+      title: '跳过任务',
+      content: '确定跳过这项养护任务吗？',
+      confirmColor: '#b3261e',
+      success: async (r) => {
+        if (!r.confirm) return;
+        this.setData({ processingTaskId: id });
+        try {
+          await request(`/me/tasks/${id}/skip`, 'POST', {});
+          this.updateTask(id, { status: 'skipped' });
+          wx.showToast({ title: '已跳过', icon: 'success' });
+        } catch (error) {
+          wx.showToast({ title: errorMessage(error, '操作失败'), icon: 'none' });
+        } finally { this.setData({ processingTaskId: 0 }); }
+      },
+    });
+  },
 });
