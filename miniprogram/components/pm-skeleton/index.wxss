@@ -1,0 +1,13 @@
+.pm-skeleton{padding:24rpx}
+.sk-bg{background:#EDF3EF;border-radius:24rpx;animation:pm-skeleton 1.2s ease-in-out infinite}
+@keyframes pm-skeleton{0%{background:#EDF3EF}50%{background:#F7FBF8}100%{background:#EDF3EF}}
+.sk-line{height:32rpx;margin-bottom:20rpx}
+.sk-banner{height:320rpx;margin-bottom:24rpx}
+.sk-avatar{width:88rpx;height:88rpx;border-radius:24rpx;flex-shrink:0}
+.sk-row{display:flex;align-items:center;gap:20rpx;margin-bottom:24rpx}
+.sk-col{flex:1;display:flex;flex-direction:column;gap:16rpx}
+.sk-col .sk-line{margin-bottom:0}
+.sk-msg{height:72rpx;margin-bottom:20rpx;border-radius:24rpx}
+.sk-msg-right{margin-left:auto}
+.sk-card{background:#FFFFFF;border-radius:24rpx;padding:24rpx;height:560rpx;box-sizing:border-box;box-shadow:var(--pm-shadow-card, 0 4rpx 16rpx rgba(24,64,46,.06))}
+.sk-card-img{width:100%;height:320rpx;margin-bottom:24rpx}

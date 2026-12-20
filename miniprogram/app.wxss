@@ -1,1 +1,59 @@
-page{background:linear-gradient(180deg,#f7fbf8 0%,#f2f7f4 48%,#fffaf3 100%);color:#20372d;font-size:28rpx;min-height:100%}.page{padding:30rpx 28rpx 50rpx}.card{background:rgba(255,255,255,.96);border-radius:28rpx;padding:28rpx;margin-bottom:24rpx;box-shadow:0 12rpx 40rpx rgba(43,91,67,.09)}.title{font-size:44rpx;font-weight:800;color:#173f2d;letter-spacing:1rpx}.subtitle{font-size:27rpx;color:#6c7f76;margin-top:10rpx;line-height:1.7}.muted{color:#7a8982;font-size:24rpx}.primary{background:linear-gradient(135deg,#36a36f,#227451)!important;color:white!important;border-radius:999rpx;font-weight:700;box-shadow:0 10rpx 24rpx rgba(42,140,91,.22)}.secondary{background:#edf7f1!important;color:#277554!important;border-radius:999rpx;font-weight:700}.tag{display:inline-block;background:#e9f7ee;color:#227451;padding:8rpx 16rpx;border-radius:999rpx;font-size:22rpx}.section-title{font-size:32rpx;font-weight:800;margin:34rpx 0 18rpx}.empty{text-align:center;padding:50rpx 20rpx;color:#7a8982}.hero-orb{position:absolute;border-radius:50%;filter:blur(2rpx);opacity:.7}
+page{
+  --pm-primary:#287856;
+  --pm-primary-deep:#1B5E40;
+  --pm-primary-soft:#EAF6EF;
+  --pm-grad:linear-gradient(135deg,#2B7A55 0%,#1B5E40 100%);
+  --pm-title:#173F2D;
+  --pm-text:#20372D;
+  --pm-text-2:#4A5C52;
+  --pm-text-3:#5E7066;
+  --pm-disabled:#8A9791;
+  --pm-line:#CFE3D6;
+  --pm-input-line:#DCE8E0;
+  --pm-bg:linear-gradient(180deg,#F7FBF8 0%,#F2F7F4 48%,#FFFAF3 100%);
+  --pm-warning:#B45309;
+  --pm-warning-bg:#FFF7E6;
+  --pm-danger:#B42318;
+  --pm-danger-bg:#FDECEA;
+  --pm-info:#1D5FA8;
+  --pm-info-bg:#E8F1FB;
+  --pm-radius-s:16rpx;
+  --pm-radius-m:24rpx;
+  --pm-radius-l:32rpx;
+  --pm-radius-pill:999rpx;
+  --pm-shadow-card:0 4rpx 16rpx rgba(24,64,46,.06);
+  --pm-shadow-float:0 8rpx 24rpx rgba(24,64,46,.08);
+  --pm-shadow-bar:0 -8rpx 24rpx rgba(24,64,46,.08);
+  background:var(--pm-bg);
+  color:#20372D;
+  font-size:28rpx;
+  min-height:100%;
+}
+
+.page{
+  padding:24rpx 24rpx 50rpx;
+  background:var(--pm-bg);
+}
+
+/* ===== 设计令牌工具类 ===== */
+.pm-card{background:#FFFFFF;border-radius:24rpx;padding:28rpx;box-shadow:var(--pm-shadow-card);margin-bottom:24rpx}
+.pm-btn-primary{display:flex;align-items:center;justify-content:center;box-sizing:border-box;height:96rpx;border-radius:48rpx;background:var(--pm-grad);color:#FFFFFF;font-size:32rpx;font-weight:700}
+.pm-btn-secondary{display:flex;align-items:center;justify-content:center;box-sizing:border-box;height:96rpx;border-radius:48rpx;background:#EAF6EF;color:#1B5E40;font-size:32rpx;font-weight:700;border:2rpx solid #CFE3D6}
+.pm-btn-primary::after,.pm-btn-secondary::after{border:none}
+.pm-chip{display:inline-flex;align-items:center;padding:8rpx 20rpx;border-radius:999rpx;background:#EAF6EF;color:#1B5E40;font-size:24rpx}
+.pm-tag-warning{background:#FFF7E6;color:#B45309}
+.pm-tag-danger{background:#FDECEA;color:#B42318}
+.pm-title{font-size:44rpx;font-weight:800;color:#173F2D}
+.pm-muted{font-size:26rpx;color:#5E7066}
+
+/* ===== 既有全局类（对齐设计令牌） ===== */
+.card{background:#FFFFFF;border-radius:24rpx;padding:28rpx;margin-bottom:24rpx;box-shadow:var(--pm-shadow-card)}
+.title{font-size:44rpx;font-weight:800;color:#173F2D;letter-spacing:1rpx}
+.subtitle{font-size:27rpx;color:#5E7066;margin-top:10rpx;line-height:1.7}
+.muted{color:#5E7066;font-size:24rpx}
+.primary{background:var(--pm-grad)!important;color:#FFFFFF!important;border-radius:999rpx;font-weight:700;box-shadow:var(--pm-shadow-float)}
+.secondary{background:#EDF7F1!important;color:#277554!important;border-radius:999rpx;font-weight:700}
+.tag{display:inline-block;background:#E9F7EE;color:#227451;padding:8rpx 16rpx;border-radius:999rpx;font-size:24rpx}
+.section-title{font-size:32rpx;font-weight:800;margin:34rpx 0 18rpx}
+.empty{text-align:center;padding:50rpx 20rpx;color:#5E7066}
+.hero-orb{position:absolute;border-radius:50%;filter:blur(2rpx);opacity:.7}

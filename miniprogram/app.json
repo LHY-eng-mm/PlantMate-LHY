@@ -15,6 +15,12 @@
     "pages/edit-profile/index",
     "pages/profile/index"
   ],
+  "usingComponents": {
+    "pm-state": "/components/pm-state/index",
+    "pm-skeleton": "/components/pm-skeleton/index",
+    "pm-icon": "/components/pm-icon/index",
+    "pm-bottom-bar": "/components/pm-bottom-bar/index"
+  },
   "window": {
     "navigationBarTitleText": "PlantMate",
     "navigationBarBackgroundColor": "#F7FBF8",
@@ -22,7 +28,7 @@
     "backgroundColor": "#F4F7F5"
   },
   "tabBar": {
-    "color": "#8A9791",
+    "color": "#5E7066",
     "selectedColor": "#287856",
     "backgroundColor": "#FFFFFF",
     "borderStyle": "white",

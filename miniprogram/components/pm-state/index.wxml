@@ -1,0 +1,9 @@
+<view class="pm-state">
+  <image class="pm-state-illu" src="{{illustration}}" mode="aspectFit"/>
+  <view wx:if="{{titleText}}" class="pm-state-title">{{titleText}}</view>
+  <view wx:if="{{descText}}" class="pm-state-desc">{{descText}}</view>
+  <view class="pm-state-actions">
+    <button wx:if="{{actionLabel}}" class="pm-state-action" bindtap="onAction">{{actionLabel}}</button>
+    <button wx:if="{{secondaryText}}" class="pm-state-secondary" bindtap="onSecondary">{{secondaryText}}</button>
+  </view>
+</view>

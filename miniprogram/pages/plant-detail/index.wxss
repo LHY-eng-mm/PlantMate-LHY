@@ -1,2 +1,25 @@
-.detail-page{min-height:100vh;background:#f4f8f5;padding-bottom:30rpx}.cover{height:520rpx;position:relative}.cover image{width:100%;height:100%}.cover-badge{position:absolute;right:28rpx;bottom:25rpx;background:rgba(255,255,255,.92);padding:12rpx 20rpx;border-radius:99rpx;color:#2f7d58;font-weight:800}.detail-card{margin:24rpx 28rpx;background:#fff;border-radius:30rpx;padding:30rpx;box-shadow:0 12rpx 34rpx rgba(40,82,61,.08)}.name{font-size:48rpx;font-weight:900;color:#194b34}.latin{font-size:22rpx;color:#87958e;font-style:italic}.subtitle{font-size:29rpx;font-weight:800;color:#438061;margin:20rpx 0 12rpx}.intro{font-size:25rpx;color:#61726a;line-height:1.75}.facts{display:flex;flex-wrap:wrap;gap:12rpx;margin-top:24rpx}.facts view{background:#edf7f1;color:#3d775b;border-radius:99rpx;padding:10rpx 16rpx;font-size:22rpx}.section-title{font-size:34rpx;font-weight:900;margin-bottom:10rpx}.care{padding:20rpx 0;border-bottom:1rpx solid #edf1ee;color:#64746c;font-size:24rpx;line-height:1.65}.care text{display:block;color:#263e32;font-size:27rpx;font-weight:800;margin-bottom:6rpx}.tip{margin-top:24rpx;padding:22rpx;background:#eaf7cf;border-radius:20rpx;color:#45683f;line-height:1.65}.bottom-space{height:140rpx}.bottom-action{position:fixed;bottom:0;left:0;right:0;background:rgba(255,255,255,.96);padding:20rpx 28rpx calc(20rpx + env(safe-area-inset-bottom));box-shadow:0 -8rpx 30rpx rgba(37,73,55,.1);display:flex;gap:16rpx}.bottom-action .toggle,.bottom-action .own-btn{flex:1;margin:0}.own-btn{background:#fff!important;color:#2f7d58!important;border-radius:99rpx;font-weight:800;border:2rpx solid #38a871}.toggle{background:linear-gradient(135deg,#38a871,#24704f)!important;color:#fff!important;border-radius:99rpx;font-weight:800}.toggle.remove{background:#fff0ee!important;color:#b65e55!important;border:2rpx solid #f2c6c1}.loading{text-align:center;padding-top:220rpx;color:#47785f}.theme-lavender .detail-card{box-shadow:0 12rpx 34rpx rgba(114,80,149,.1)}.theme-ocean .detail-card{box-shadow:0 12rpx 34rpx rgba(55,117,142,.1)}
-.own-btn.owned{background:#f0f2f0!important;color:#9aa39c!important;border-color:#e2e6e3!important}
+.detail-page{min-height:100vh;padding-bottom:30rpx}
+.cover{height:520rpx;position:relative}
+.cover image{width:100%;height:100%}
+.cover-badge{position:absolute;right:28rpx;bottom:25rpx;background:rgba(255,255,255,.92);padding:12rpx 20rpx;border-radius:999rpx;color:#2f7d58;font-weight:800}
+.detail-card{margin:24rpx 28rpx;background:#fff;border-radius:32rpx;padding:30rpx;box-shadow:var(--pm-shadow-card)}
+.name{font-size:48rpx;font-weight:900;color:#194b34}
+.latin{font-size:24rpx;color:#87958e;font-style:italic}
+.subtitle{font-size:29rpx;font-weight:800;color:#438061;margin:20rpx 0 12rpx}
+.intro{font-size:25rpx;color:#61726a;line-height:1.75}
+.facts{display:flex;flex-wrap:wrap;gap:12rpx;margin-top:24rpx}
+.facts view{background:#edf7f1;color:#3d775b;border-radius:999rpx;padding:10rpx 16rpx;font-size:24rpx}
+.section-title{font-size:34rpx;font-weight:900;margin-bottom:10rpx}
+.care{padding:20rpx 0;border-bottom:1rpx solid #edf1ee;color:#64746c;font-size:24rpx;line-height:1.65}
+.care text{display:block;color:#263e32;font-size:27rpx;font-weight:800;margin-bottom:6rpx}
+.tip{margin-top:24rpx;padding:22rpx;background:#eaf7cf;border-radius:24rpx;color:#45683f;line-height:1.65}
+.bottom-space{height:140rpx}
+.bottom-action{position:fixed;bottom:0;left:0;right:0;background:rgba(255,255,255,.96);padding:20rpx 28rpx calc(20rpx + env(safe-area-inset-bottom));box-shadow:var(--pm-shadow-bar);display:flex;gap:16rpx}
+.bottom-action .toggle,.bottom-action .own-btn{flex:1;margin:0}
+.own-btn{background:#fff!important;color:#2f7d58!important;border-radius:999rpx;font-weight:800;border:2rpx solid #38a871}
+.toggle{background:linear-gradient(135deg,#38a871,#24704f)!important;color:#fff!important;border-radius:999rpx;font-weight:800}
+.toggle.remove{background:#fff0ee!important;color:#b65e55!important;border:2rpx solid #f2c6c1}
+.loading{text-align:center;padding-top:220rpx;color:#47785f}
+.theme-lavender .detail-card{box-shadow:var(--pm-shadow-card)}
+.theme-ocean .detail-card{box-shadow:var(--pm-shadow-card)}
+.own-btn.owned{background:#f0f2f0!important;color:#5E7066!important;border-color:#e2e6e3!important}

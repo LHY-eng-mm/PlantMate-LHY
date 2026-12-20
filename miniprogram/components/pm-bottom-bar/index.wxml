@@ -1,0 +1,1 @@
+<view class="pm-bottom-bar"><slot/></view>
