@@ -1,1 +1,73 @@
-<view class="quiz-page"><view class="top"><view class="back" bindtap="back">‹</view><view class="step">第 {{index+1}} / 10 题</view><view></view></view><view class="progress"><view class="bar" style="width:{{progress}}%"></view></view><view class="question-card"><view class="q-icon">{{current.icon}}</view><view class="q-title">{{current.title}}</view><view class="q-desc">{{current.desc}}</view><view class="options"><view class="option {{answers[current.key]===item[0]?'active':''}} {{answerLocked?'locked':''}}" wx:for="{{current.options}}" wx:key="index" data-value="{{item[0]}}" bindtap="choose"><view class="radio"></view><text>{{item[1]}}</text></view></view></view><view wx:if="{{submitting}}" class="generating"><view class="seed">🌱</view><view>正在为你寻找最合拍的植物…</view></view><view class="safe">🔒 你的回答仅用于植物推荐</view></view>
+<view class="quiz-page">
+  <view wx:if="{{loadError}}">
+    <pm-state type="error" actionText="重试" bind:action="retryLoad"/>
+  </view>
+  <block wx:elif="{{!questions.length}}">
+    <pm-skeleton type="card"/>
+  </block>
+  <block wx:else>
+    <!-- 顶部三栏 -->
+    <view class="topbar">
+      <view class="topbar-side">
+        <view wx:if="{{index>0}}" class="topbar-btn" bindtap="back">‹ 上一题</view>
+      </view>
+      <view class="topbar-center">第 {{index+1}} / {{total}} 题</view>
+      <view class="topbar-side topbar-right">
+        <view class="topbar-btn" bindtap="onLater">{{isEdit ? '取消' : '稍后继续'}}</view>
+      </view>
+    </view>
+
+    <!-- 阶段与进度 -->
+    <view class="stage">阶段 {{stage}}/3 · {{stageLabel}}</view>
+    <view class="progress"><view class="progress-fill" style="width:{{progress}}%"></view></view>
+
+    <!-- 题目卡片 -->
+    <view wx:if="{{current}}" class="question-card">
+      <view wx:if="{{submitError}}" class="submit-error">
+        <text class="submit-error-text">{{isEdit ? '保存失败，请重试' : '生成失败，请重试'}}</text>
+        <view class="submit-error-btn" bindtap="retrySubmit">重试</view>
+      </view>
+      <view class="q-icon"><pm-icon name="{{current.icon}}" tone="green" size="48"/></view>
+      <view class="q-title">{{current.title}}</view>
+      <view class="q-desc">{{current.desc}}</view>
+      <view class="options">
+        <view
+          class="option {{answers[current.code]===item.code?'active':''}}"
+          wx:for="{{current.options}}"
+          wx:for-item="item"
+          wx:key="code"
+          data-value="{{item.code}}"
+          bindtap="choose"
+        >
+          <view class="radio">
+            <pm-icon wx:if="{{answers[current.code]===item.code}}" name="check" tone="white" size="22"/>
+          </view>
+          <text class="option-label">{{item.label}}</text>
+          <text wx:if="{{answers[current.code]===item.code}}" class="option-selected">已选</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="privacy">
+      <pm-icon name="shield" tone="green" size="32"/>
+      <text class="privacy-text">你的回答仅用于植物匹配，不会读取位置或相册</text>
+    </view>
+
+    <!-- 编辑模式底部保存栏 -->
+    <block wx:if="{{isEdit}}">
+      <view class="page-bottom-space"></view>
+      <pm-bottom-bar>
+        <button class="edit-save-btn" loading="{{submitting}}" bindtap="saveEdit">保存环境画像</button>
+      </pm-bottom-bar>
+    </block>
+  </block>
+
+  <!-- 提交遮罩 -->
+  <view wx:if="{{submitting}}" class="generating">
+    <view class="gen-card">
+      <view class="spinner"></view>
+      <view class="gen-title">{{isEdit ? '正在保存环境画像…' : '正在匹配植物…'}}</view>
+      <view class="gen-step">{{loadingStep===0 ? '检查光照 · 通风 · 温度' : '校验宠物安全与养护难度'}}</view>
+    </view>
+  </view>
+</view>

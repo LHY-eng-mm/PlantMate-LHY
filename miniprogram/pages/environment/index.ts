@@ -1,56 +1,100 @@
-import { ensureLogin, errorMessage, request } from '../../utils/api';
+import { ensureLogin, request } from '../../utils/api';
 
-const questions = [
-  {key:'room',icon:'🏡',title:'植物放在哪里？',options:[['living','客厅'],['bedroom','卧室'],['balcony','阳台'],['desk','书桌']]},
-  {key:'light',icon:'☀️',title:'这个位置的自然光如何？',options:[['low','偏暗'],['medium','明亮散射光'],['bright','光线充足']]},
-  {key:'direct_sun',icon:'🌤️',title:'每天能晒到多久太阳？',options:[['none','几乎没有'],['short','1–3 小时'],['long','4 小时以上']]},
-  {key:'ventilation',icon:'💨',title:'空间通风情况怎么样？',options:[['weak','较封闭'],['normal','一般'],['good','经常通风']]},
-  {key:'experience',icon:'🌱',title:'你的养植物经验？',options:[['beginner','第一次养'],['some','养过几盆'],['expert','经验丰富']]},
-  {key:'care_time',icon:'⏰',title:'每周愿意花多少时间养护？',options:[['little','10 分钟以内'],['medium','10–30 分钟'],['much','30 分钟以上']]},
-  {key:'watering',icon:'💧',title:'你通常会怎样浇水？',options:[['forget','经常忘记'],['regular','会定期检查'],['frequent','忍不住常浇']]},
-  {key:'has_pet',icon:'🐾',title:'家里有猫或狗吗？',options:[['yes','有宠物'],['no','没有宠物']]},
-  {key:'temperature',icon:'🌡️',title:'室内冬季通常多暖？',options:[['cool','低于 12℃'],['normal','12–18℃'],['warm','18℃以上']]},
-  {key:'preference',icon:'🎨',title:'你更喜欢哪类植物？',options:[['foliage','清新观叶'],['flower','精致开花'],['succulent','可爱多肉'],['any','都可以']]}
-];
+// 题目 code -> pm-icon 图标名（与问卷页保持一致）
+const CODE_ICON: Record<string, string> = {
+  room: 'home', light: 'sun', direct_sun: 'sun', ventilation: 'wind',
+  experience: 'leaf', care_time: 'clock', watering: 'drop',
+  has_pet: 'paw', temperature: 'thermometer', preference: 'sparkle',
+};
+
+const GROUP_LABELS = ['空间与光照', '养护习惯', '偏好与安全'];
+const SUMMARY_CODES = ['room', 'light', 'ventilation', 'has_pet'];
+const SUMMARY_LABEL: Record<string, string> = {
+  room: '位置', light: '光照', ventilation: '通风', has_pet: '宠物',
+};
+
+function iconFor(code: string): string {
+  return CODE_ICON[code] || 'leaf';
+}
+
+function groupRanges(total: number): Array<[number, number]> {
+  if (total === 10) return [[0, 4], [4, 8], [8, 10]];
+  const a = Math.ceil(total / 3);
+  const b = Math.ceil((2 * total) / 3);
+  return [[0, a], [a, b], [b, total]];
+}
 
 Page({
-  data:{ questions, hasProfile:false, loading:true, saving:false, answers:{} as Record<string,string> },
-  async onShow(){
-    this.setData({loading:true});
-    try{
+  data: {
+    status: 'loading' as 'loading' | 'error' | 'empty' | 'done',
+    summary: [] as Array<{ text: string }>,
+    groups: [] as Array<{ label: string; rows: Array<{ icon: string; label: string; value: string }> }>,
+  },
+
+  onShow() {
+    this.load();
+  },
+
+  async load() {
+    this.setData({ status: 'loading' });
+    try {
       await ensureLogin();
-      const profile = await request<any>('/me/environment');
-      const answers:Record<string,string> = {};
-      questions.forEach(q=>{
-        if(q.key === 'has_pet'){ answers.has_pet = profile.has_pet ? 'yes' : 'no'; }
-        else { answers[q.key] = String((profile as any)[q.key]); }
-      });
-      this.setData({ hasProfile:true, answers });
-    }catch(error){
-      this.setData({ hasProfile:false });
-    }finally{
-      this.setData({loading:false});
+      const [profile, questions] = await Promise.all([
+        request<any>('/me/environment'),
+        request<any[]>('/questionnaire/questions'),
+      ]);
+      this.render(profile, questions);
+    } catch (error: any) {
+      const detail = error && error.detail ? String(error.detail) : '';
+      if (detail.indexOf('还没有养护环境画像') >= 0) this.setData({ status: 'empty' });
+      else this.setData({ status: 'error' });
     }
   },
-  choose(e:any){
-    const key = e.currentTarget.dataset.key;
-    const value = String(e.currentTarget.dataset.value);
-    this.setData({ [`answers.${key}`]: value });
+
+  render(profile: any, questions: any[]) {
+    // 选项 code -> 中文 label 映射：`题目code:选项code` -> label
+    const optionLabel: Record<string, string> = {};
+    questions.forEach((q: any) => {
+      (q.options || []).forEach((o: any) => { optionLabel[`${q.code}:${o.code}`] = o.label; });
+    });
+    const valueOf = (code: string): string => {
+      const raw = (profile as any)[code];
+      if (code === 'has_pet') return raw ? 'yes' : 'no';
+      return raw === undefined || raw === null || raw === '' ? '' : String(raw);
+    };
+
+    // 摘要胶囊：位置 / 光照 / 通风 / 宠物
+    const summary = SUMMARY_CODES
+      .map((code) => {
+        const v = valueOf(code);
+        if (!v) return null;
+        const label = optionLabel[`${code}:${v}`];
+        return { text: label ? `${SUMMARY_LABEL[code]} ${label}` : SUMMARY_LABEL[code] };
+      })
+      .filter((s): s is { text: string } => !!s);
+
+    // 三张分组白卡
+    const ranges = groupRanges(questions.length);
+    const groups = GROUP_LABELS.map((label, gi) => {
+      const range = ranges[gi] || [0, 0];
+      const rows: Array<{ icon: string; label: string; value: string }> = [];
+      for (let i = range[0]; i < range[1] && i < questions.length; i++) {
+        const q = questions[i];
+        const v = valueOf(q.code);
+        if (!v) continue;
+        rows.push({ icon: iconFor(q.code), label: q.title, value: optionLabel[`${q.code}:${v}`] || v });
+      }
+      return { label, rows };
+    }).filter((g) => g.rows.length);
+
+    this.setData({ status: 'done', summary, groups });
   },
-  goQuiz(){ wx.navigateTo({url:'/pages/questionnaire/index'}); },
-  async save(){
-    const missing = questions.filter(q=>!this.data.answers[q.key]);
-    if(missing.length){ wx.showToast({title:'请完成全部题目',icon:'none'}); return; }
-    if(this.data.saving) return;
-    this.setData({saving:true});
-    try{
-      const payload:any = {...this.data.answers, has_pet: this.data.answers.has_pet === 'yes'};
-      await request('/me/environment','PUT',payload);
-      wx.showToast({title:'已保存',icon:'success'});
-    }catch(error){
-      wx.showToast({title:errorMessage(error,'保存失败'),icon:'none'});
-    }finally{
-      this.setData({saving:false});
-    }
-  }
+
+  goQuiz() {
+    wx.navigateTo({ url: '/pages/questionnaire/index' });
+  },
+
+  editProfile() {
+    wx.navigateTo({ url: '/pages/questionnaire/index?mode=edit' });
+  },
 });

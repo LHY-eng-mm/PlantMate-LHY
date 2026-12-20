@@ -1,29 +1,37 @@
 <view class="page">
-  <view wx:if="{{loading}}" class="loading">🌿 正在加载养护环境…</view>
-  <view wx:elif="{{!hasProfile}}" class="empty-state">
-    <view class="empty-icon">🌱</view>
-    <view class="empty-title">还没有养护环境画像</view>
-    <view class="empty-desc">完成一次植物适配测评后，这里就会保存你的环境信息，随时可以回来修改。</view>
-    <button class="primary" bindtap="goQuiz">去做测评</button>
-  </view>
-  <view wx:else class="form">
-    <view class="q-card" wx:for="{{questions}}" wx:key="key">
-      <view class="q-title">{{item.icon}} {{item.title}}</view>
-      <view class="q-options">
-        <view
-          class="q-option {{answers[item.key]===opt[0]?'active':''}}"
-          wx:for="{{item.options}}"
-          wx:for-item="opt"
-          wx:key="0"
-          data-key="{{item.key}}"
-          data-value="{{opt[0]}}"
-          bindtap="choose"
-        >{{opt[1]}}</view>
+  <block wx:if="{{status==='loading'}}">
+    <pm-skeleton type="card"/>
+    <pm-skeleton type="card"/>
+  </block>
+
+  <block wx:elif="{{status==='error'}}">
+    <pm-state type="error" actionText="重试" bind:action="load"/>
+  </block>
+
+  <block wx:elif="{{status==='empty'}}">
+    <pm-state type="empty" title="还没有环境画像" desc="做一次 10 题测评即可生成" actionText="去做测评" bind:action="goQuiz"/>
+  </block>
+
+  <block wx:else>
+    <view class="profile-card">
+      <view class="profile-title">我的花园环境</view>
+      <view class="summary-chips">
+        <view class="summary-chip" wx:for="{{summary}}" wx:key="text">{{item.text}}</view>
       </view>
     </view>
-    <view class="bottom-space"></view>
-    <view class="bottom-action">
-      <button class="save-btn" loading="{{saving}}" bindtap="save">保存修改</button>
+
+    <view class="group-card" wx:for="{{groups}}" wx:for-item="group" wx:key="label">
+      <view class="group-title">{{group.label}}</view>
+      <view class="row" wx:for="{{group.rows}}" wx:for-item="row" wx:key="label">
+        <pm-icon name="{{row.icon}}" tone="green" size="32"/>
+        <view class="row-label">{{row.label}}</view>
+        <view class="row-value">{{row.value}}</view>
+      </view>
     </view>
-  </view>
+
+    <view class="bottom-space"></view>
+    <pm-bottom-bar>
+      <button class="edit-btn" bindtap="editProfile">修改环境画像</button>
+    </pm-bottom-bar>
+  </block>
 </view>
