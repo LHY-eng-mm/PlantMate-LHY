@@ -18,5 +18,25 @@
     "ignoreDevUnusedFiles": true,
     "bigPackageSizeSupport": false
   },
-  "libVersion": "3.18.2"
+  "libVersion": "3.18.2",
+  "condition": {
+    "miniprogram": {
+      "list": [
+        {
+          "name": "我的环境画像",
+          "pathName": "pages/environment/index",
+          "query": "",
+          "scene": null,
+          "launchMode": "default"
+        },
+        {
+          "name": "问卷",
+          "pathName": "pages/questionnaire/index",
+          "query": "",
+          "launchMode": "default",
+          "scene": null
+        }
+      ]
+    }
+  }
 }

@@ -69,7 +69,8 @@ Page({
         const v = valueOf(code);
         if (!v) return null;
         const label = optionLabel[`${code}:${v}`];
-        return { text: label ? `${SUMMARY_LABEL[code]} ${label}` : SUMMARY_LABEL[code] };
+        if (!label) return null;
+        return { text: `${SUMMARY_LABEL[code]} ${label}` };
       })
       .filter((s): s is { text: string } => !!s);
 
@@ -82,7 +83,9 @@ Page({
         const q = questions[i];
         const v = valueOf(q.code);
         if (!v) continue;
-        rows.push({ icon: iconFor(q.code), label: q.title, value: optionLabel[`${q.code}:${v}`] || v });
+        const label = optionLabel[`${q.code}:${v}`];
+        if (!label) continue;
+        rows.push({ icon: iconFor(q.code), label: q.title, value: label });
       }
       return { label, rows };
     }).filter((g) => g.rows.length);

@@ -116,9 +116,15 @@ Page({
     questions.forEach((q) => {
       const field = ENV_FIELD_MAP[q.code];
       if (!field) return;
-      const value = (profile as any)[field];
-      if (field === 'has_pet') answers[q.code] = value ? 'yes' : 'no';
-      else if (value !== undefined && value !== null && value !== '') answers[q.code] = String(value);
+      const raw = (profile as any)[field];
+      const value = field === 'has_pet'
+        ? (raw ? 'yes' : 'no')
+        : (raw === undefined || raw === null || raw === '' ? '' : String(raw));
+      if (!value) return;
+      // 仅当转换后的值在当前题目选项中存在时才预填，旧/非法值跳过留空
+      const allowed = (q.options || []).map((o: any) => o.code);
+      if (allowed.indexOf(value) < 0) return;
+      answers[q.code] = value;
     });
     return answers;
   },
