@@ -1,12 +1,21 @@
-<view class="page">
+<view class="page {{senior ? 'senior' : ''}}">
   <view class="top">
     <view class="cal-title">{{mode==='plant' ? nickname + '的养护日历' : '全部植物'}}</view>
-    <view class="view-toggle">
+    <view wx:if="{{segment==='calendar'}}" class="view-toggle">
       <view class="toggle-item {{view==='week'?'active':''}}" bindtap="setWeek">周</view>
       <view class="toggle-item {{view==='month'?'active':''}}" bindtap="setMonth">月</view>
     </view>
   </view>
 
+  <block wx:if="{{mode==='plant'}}">
+    <view class="seg-toggle">
+      <view class="seg-item {{segment==='calendar'?'active':''}}" data-seg="calendar" bindtap="setSegment">养护日历</view>
+      <view class="seg-item {{segment==='album'?'active':''}}" data-seg="album" bindtap="setSegment">成长相册</view>
+    </view>
+  </block>
+
+  <!-- 日历 -->
+  <block wx:if="{{segment==='calendar'}}">
   <block wx:if="{{status==='loading'}}">
     <view class="sk sk-bg"></view>
     <view class="sk sk-bg"></view>
@@ -86,6 +95,59 @@
       </view>
     </block>
   </block>
+  </block>
+
+  <!-- 成长相册 -->
+  <block wx:else>
+    <view class="record-today-btn" bindtap="openRecordSheet"><pm-icon name="camera" tone="white" size="32"/>记录今天</view>
+    <block wx:if="{{!growthRecords.length}}">
+      <pm-state type="empty" title="还没有成长记录" desc="拍下今天的样子，记录它慢慢长大" actionText="记录今天" bind:action="openRecordSheet"/>
+    </block>
+    <block wx:else>
+      <view class="timeline">
+        <view class="tl-item" wx:for="{{growthRecords}}" wx:key="id">
+          <view class="tl-node"></view>
+          <view class="tl-card">
+            <image wx:if="{{item.photo}}" class="tl-photo" src="{{item.photo}}" mode="aspectFill" data-url="{{item.photo}}" bindtap="previewGrowth"/>
+            <view class="tl-info">
+              <view class="tl-date">{{item.date}}</view>
+              <view wx:if="{{item.height}}" class="tl-height">株高 {{item.height}} cm</view>
+              <view wx:if="{{item.note}}" class="tl-note">{{item.note}}</view>
+            </view>
+          </view>
+        </view>
+      </view>
+    </block>
+    <view class="album-foot">成长记录目前保存在本机</view>
+  </block>
 
   <view class="bottom-space"></view>
+
+  <!-- 记录弹层 -->
+  <view wx:if="{{recordSheetVisible}}" class="mask" bindtap="closeRecordSheet"></view>
+  <view class="sheet {{recordSheetVisible?'show':''}}">
+    <view class="sheet-head">
+      <view class="sheet-title">记录今天</view>
+      <view class="sheet-close" bindtap="closeRecordSheet"><pm-icon name="close" tone="gray" size="40"/></view>
+    </view>
+    <view class="sheet-body">
+      <view class="photo-picker" bindtap="chooseGrowthPhoto">
+        <image wx:if="{{recordPhoto}}" class="photo-preview" src="{{recordPhoto}}" mode="aspectFill"/>
+        <block wx:else>
+          <pm-icon name="camera" tone="gray" size="56"/>
+          <view class="photo-hint">选择照片</view>
+        </block>
+      </view>
+      <view class="field">
+        <view class="field-label">高度（cm，可选）</view>
+        <input class="field-input" type="digit" placeholder="例如 32" value="{{recordHeight}}" bindinput="onHeightInput"/>
+      </view>
+      <view class="field">
+        <view class="field-label">备注（可选）</view>
+        <textarea class="field-textarea" placeholder="记录这一天的变化" value="{{recordNote}}" bindinput="onNoteInput" maxlength="200"/>
+      </view>
+      <view wx:if="{{recordError}}" class="record-error">{{recordError}}</view>
+      <view class="save-btn" bindtap="saveRecord">保存记录</view>
+    </view>
+  </view>
 </view>

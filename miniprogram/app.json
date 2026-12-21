@@ -9,6 +9,7 @@
     "pages/plants/index",
     "pages/add-plant/index",
     "pages/ai-assistant/index",
+    "pages/garden-plan/index",
     "pages/reminder-settings/index",
     "pages/care-plan/index",
     "pages/personal-care/index",

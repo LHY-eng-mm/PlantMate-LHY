@@ -1,4 +1,4 @@
-<view class="recommend-page">
+<view class="recommend-page {{senior ? 'senior' : ''}}">
   <view class="header">
     <view class="header-left">
       <view class="eyebrow">PLANT MATCH</view>

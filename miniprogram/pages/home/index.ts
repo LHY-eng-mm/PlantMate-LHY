@@ -1,4 +1,5 @@
 import { ensureLogin, errorMessage, imageFor, request } from '../../utils/api';
+import { applySenior } from '../../utils/senior';
 
 const CACHE_KEY = 'pm_home_cache_v1';
 
@@ -30,9 +31,19 @@ Page({
     allDone: false,
     showRefreshBanner: false,
     processingTaskId: 0,
+    todayTotal: 0,
+    todayDone: 0,
+    pendingCount: 0,
+    doneCount: 0,
+    postponedCount: 0,
+    skippedCount: 0,
+    pct: 100,
+    overviewStatus: '',
+    senior: false,
   },
 
   async onShow() {
+    applySenior(this);
     this.updateToday();
     const cached = wx.getStorageSync(CACHE_KEY);
     if (cached && typeof cached.completed === 'boolean') {
@@ -132,9 +143,28 @@ Page({
   },
 
   recomputeStats() {
-    const pendingTotal = this.data.taskGroups.reduce((sum: number, g: any) => sum + (g.pending || 0), 0);
+    let pending = 0, done = 0, postponed = 0, skipped = 0;
+    this.data.taskGroups.forEach((g: any) => {
+      (g.tasks || []).forEach((t: any) => {
+        if (t.status === 'pending') pending++;
+        else if (t.status === 'completed') done++;
+        else if (t.status === 'postponed') postponed++;
+        else if (t.status === 'skipped') skipped++;
+      });
+    });
+    const todayTotal = pending + done + postponed + skipped;
+    const pct = todayTotal === 0 ? 100 : Math.round((done / todayTotal) * 100);
+    const pendingTotal = pending + postponed;
     const allDone = this.data.taskGroups.length > 0 && pendingTotal === 0;
-    this.setData({ pendingTotal, allDone });
+    let overviewStatus: string;
+    if (todayTotal === 0) overviewStatus = '今日无待办';
+    else if (pending > 0) overviewStatus = '今天还有 ' + pending + ' 项待办，完成后给植物说声谢谢';
+    else overviewStatus = '今天的花园都照顾好啦';
+    this.setData({
+      pendingTotal, allDone,
+      pendingCount: pending, doneCount: done, postponedCount: postponed, skippedCount: skipped,
+      todayTotal, todayDone: done, pct, overviewStatus,
+    });
   },
 
   updateBadge() {
@@ -148,6 +178,10 @@ Page({
 
   goQuiz() { wx.navigateTo({ url: '/pages/questionnaire/index' }); },
   goRecommend() { wx.switchTab({ url: '/pages/recommend/index' }); },
+  goGardenPlan() { wx.navigateTo({ url: '/pages/garden-plan/index' }); },
+  goCarePlanList() { wx.navigateTo({ url: '/pages/care-plan/index' }); },
+  goAiAssistant() { wx.navigateTo({ url: '/pages/ai-assistant/index' }); },
+  goEnvironment() { wx.navigateTo({ url: '/pages/environment/index' }); },
 
   openPlant(e: any) {
     const id = Number(e.currentTarget.dataset.id);

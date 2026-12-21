@@ -1,4 +1,4 @@
-<view class="quiz-page">
+<view class="quiz-page {{senior ? 'senior' : ''}}">
   <view wx:if="{{loadError}}">
     <pm-state type="error" actionText="重试" bind:action="retryLoad"/>
   </view>

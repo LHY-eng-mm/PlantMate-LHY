@@ -1,0 +1,141 @@
+<view class="page {{senior ? 'senior' : ''}}">
+  <view class="gp-title">为你规划空中花园</view>
+  <view class="gp-sub">按预算与景观层次生成 3 套组合方案，数据为预估</view>
+
+  <view class="gp-card gp-sliders">
+    <view class="gp-slider-row">
+      <view class="gp-slider-label">预算</view>
+      <view class="gp-slider-value">¥{{budget}}</view>
+    </view>
+    <slider min="500" max="5000" step="100" value="{{budget}}" activeColor="#287856" backgroundColor="#DCE8E0" block-size="24" bindchange="onBudgetChange"/>
+    <view class="gp-slider-row">
+      <view class="gp-slider-label">景观层次</view>
+      <view class="gp-slider-value">{{level}} 档 · {{levelLabel}}</view>
+    </view>
+    <slider min="1" max="5" step="1" value="{{level}}" activeColor="#287856" backgroundColor="#DCE8E0" block-size="24" bindchange="onLevelChange"/>
+  </view>
+
+  <scroll-view scroll-x class="gp-scroll" enhanced show-scrollbar="{{false}}">
+    <view class="gp-card-row">
+      <view class="gp-plan-card {{item.id==='comfort'?'recommend':''}}" wx:for="{{plans}}" wx:key="id">
+        <view wx:if="{{item.id==='comfort'}}" class="gp-recommend-tag">推荐</view>
+        <view class="gp-plan-head">
+          <view class="gp-plan-name">{{item.name}}</view>
+          <view class="gp-plan-price">¥{{item.price}}<text class="gp-est">预估</text></view>
+        </view>
+
+        <view class="gp-layer" wx:for="{{item.layers}}" wx:for-item="layer" wx:key="layer">
+          <view class="gp-layer-name">{{layer.layer}}</view>
+          <view class="gp-layer-plants">
+            <view class="gp-plant" wx:for="{{layer.plants}}" wx:for-item="p" wx:key="name">
+              <view class="gp-plant-img-wrap">
+                <image class="gp-plant-img" src="{{p.image}}" mode="aspectFill"/>
+                <view class="gp-plant-count">{{p.count}}</view>
+              </view>
+              <view class="gp-plant-name">{{p.name}}</view>
+            </view>
+          </view>
+        </view>
+
+        <view class="gp-metrics">
+          <view class="gp-metric"><view class="gp-metric-v">{{item.landscape}}</view><view class="gp-metric-l">景观指数</view></view>
+          <view class="gp-metric"><view class="gp-metric-v">{{item.difficulty}}</view><view class="gp-metric-l">养护难度</view></view>
+          <view class="gp-metric"><view class="gp-metric-v {{item.petSafe?'ok':''}}">{{item.petSafeText}}</view><view class="gp-metric-l">宠物</view></view>
+        </view>
+
+        <view class="gp-budget-bar">
+          <view class="gp-budget-seg" style="flex:{{item.budget.plant}};background:#287856"></view>
+          <view class="gp-budget-seg" style="flex:{{item.budget.pot}};background:#36A36F"></view>
+          <view class="gp-budget-seg" style="flex:{{item.budget.soil}};background:#B45309"></view>
+          <view class="gp-budget-seg" style="flex:{{item.budget.install}};background:#8A9791"></view>
+        </view>
+        <view class="gp-legend">
+          <text class="gp-legend-item"><text class="gp-legend-dot" style="background:#287856"></text>植物 {{item.budget.plant}}%</text>
+          <text class="gp-legend-item"><text class="gp-legend-dot" style="background:#36A36F"></text>花盆 {{item.budget.pot}}%</text>
+          <text class="gp-legend-item"><text class="gp-legend-dot" style="background:#B45309"></text>基质 {{item.budget.soil}}%</text>
+          <text class="gp-legend-item"><text class="gp-legend-dot" style="background:#8A9791"></text>安装 {{item.budget.install}}%</text>
+        </view>
+
+        <view class="gp-card-actions">
+          <view class="gp-compare-btn {{comparing.indexOf(item.id)>=0?'active':''}}" data-id="{{item.id}}" bindtap="toggleCompare">{{comparing.indexOf(item.id)>=0?'已选对比':'加入对比'}}</view>
+          <view class="gp-list-btn" data-id="{{item.id}}" bindtap="toggleList">查看清单</view>
+        </view>
+      </view>
+    </view>
+  </scroll-view>
+
+  <view wx:if="{{comparing.length===2}}" class="gp-compare-bar">
+    <view class="gp-compare-info">已选 {{comparing.length}} 个方案</view>
+    <view class="gp-compare-go" bindtap="openCompare">开始对比</view>
+  </view>
+
+  <view class="gp-disclaimer">方案与价格为演示估算，植物清单参考 PlantMate 植物知识库，实际以采购与现场条件为准。</view>
+  <view class="gp-bottom-space"></view>
+
+  <!-- 清单弹层 -->
+  <view wx:if="{{listPlan}}" class="gp-sheet-mask" bindtap="closeList">
+    <view class="gp-sheet" catchtap="noop">
+      <view class="gp-sheet-handle"></view>
+      <view class="gp-sheet-title">{{listPlan.name}} · 植物清单</view>
+      <scroll-view scroll-y class="gp-sheet-body">
+        <view class="gp-layer" wx:for="{{listPlan.layers}}" wx:for-item="layer" wx:key="layer">
+          <view class="gp-layer-name">{{layer.layer}}</view>
+          <view class="gp-list-item" wx:for="{{layer.plants}}" wx:for-item="p" wx:key="name">
+            <image class="gp-list-img" src="{{p.image}}" mode="aspectFill"/>
+            <view class="gp-list-info">
+              <view class="gp-list-name">{{p.name}}</view>
+              <view class="gp-list-meta">{{p.layer}} · {{p.count}} 株{{p.petSafe?' · 宠物友好':''}}</view>
+            </view>
+          </view>
+        </view>
+      </scroll-view>
+    </view>
+  </view>
+
+  <!-- 对比弹层 -->
+  <view wx:if="{{compareVisible}}" class="gp-sheet-mask" bindtap="closeCompare">
+    <view class="gp-sheet gp-sheet-tall" catchtap="noop">
+      <view class="gp-sheet-handle"></view>
+      <view class="gp-sheet-title">方案对比</view>
+      <scroll-view scroll-y class="gp-sheet-body">
+        <view class="gp-cmp-table" wx:if="{{comparePlans.length===2}}">
+          <view class="gp-cmp-row gp-cmp-head">
+            <view class="gp-cmp-label"></view>
+            <view class="gp-cmp-cell">{{comparePlans[0].name}}</view>
+            <view class="gp-cmp-cell">{{comparePlans[1].name}}</view>
+          </view>
+          <view class="gp-cmp-row">
+            <view class="gp-cmp-label">预估价格</view>
+            <view class="gp-cmp-cell strong">¥{{comparePlans[0].price}}</view>
+            <view class="gp-cmp-cell strong">¥{{comparePlans[1].price}}</view>
+          </view>
+          <view class="gp-cmp-row">
+            <view class="gp-cmp-label">植物总株数</view>
+            <view class="gp-cmp-cell">{{comparePlans[0].totalCount}} 株</view>
+            <view class="gp-cmp-cell">{{comparePlans[1].totalCount}} 株</view>
+          </view>
+          <view class="gp-cmp-row">
+            <view class="gp-cmp-label">层次数</view>
+            <view class="gp-cmp-cell">{{comparePlans[0].layerCount}} 层</view>
+            <view class="gp-cmp-cell">{{comparePlans[1].layerCount}} 层</view>
+          </view>
+          <view class="gp-cmp-row">
+            <view class="gp-cmp-label">景观指数</view>
+            <view class="gp-cmp-cell">{{comparePlans[0].landscape}}</view>
+            <view class="gp-cmp-cell">{{comparePlans[1].landscape}}</view>
+          </view>
+          <view class="gp-cmp-row">
+            <view class="gp-cmp-label">养护难度</view>
+            <view class="gp-cmp-cell">{{comparePlans[0].difficulty}}</view>
+            <view class="gp-cmp-cell">{{comparePlans[1].difficulty}}</view>
+          </view>
+          <view class="gp-cmp-row">
+            <view class="gp-cmp-label">预算构成</view>
+            <view class="gp-cmp-cell">植物 {{comparePlans[0].budget.plant}}% · 花盆 {{comparePlans[0].budget.pot}}% · 基质 {{comparePlans[0].budget.soil}}% · 安装 {{comparePlans[0].budget.install}}%</view>
+            <view class="gp-cmp-cell">植物 {{comparePlans[1].budget.plant}}% · 花盆 {{comparePlans[1].budget.pot}}% · 基质 {{comparePlans[1].budget.soil}}% · 安装 {{comparePlans[1].budget.install}}%</view>
+          </view>
+        </view>
+      </scroll-view>
+    </view>
+  </view>
+</view>

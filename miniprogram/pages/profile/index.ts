@@ -1,4 +1,5 @@
 import { ensureLogin, fileUrl, logout, request } from '../../utils/api';
+import { applySenior, setSenior } from '../../utils/senior';
 
 Page({
   data: {
@@ -8,9 +9,13 @@ Page({
     plantCount: '--',
     careDays: '--',
     wishCount: '--',
+    senior: false,
   },
 
-  onShow() { this.load(); },
+  onShow() {
+    applySenior(this);
+    this.load();
+  },
 
   async load() {
     this.setData({ status: 'loading' });
@@ -41,6 +46,12 @@ Page({
   goEnvironment() { wx.navigateTo({ url: '/pages/environment/index' }); },
   goReminderSettings() { wx.navigateTo({ url: '/pages/reminder-settings/index' }); },
   quiz() { wx.navigateTo({ url: '/pages/questionnaire/index' }); },
+
+  onSeniorChange(e: any) {
+    const v = !!e.detail.value;
+    setSenior(v);
+    this.setData({ senior: v });
+  },
 
   help() {
     wx.showModal({

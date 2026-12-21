@@ -1,4 +1,5 @@
 import { ensureLogin, errorMessage, request } from '../../utils/api';
+import { applySenior } from '../../utils/senior';
 
 const GREETING = '你好，我是 PlantMate 养护小助手，可以问我「黄叶怎么办」「多久浇水」「怎么施肥」等问题。我会结合你的植物档案给出建议。';
 const IMAGE_REPLY = '照片已收到。当前版本还不能自动识别病征，请补充描述：哪片叶子、什么颜色、持续几天、近期浇水和光照情况。';
@@ -25,7 +26,7 @@ Page({
     sourceList: [] as any[],
   },
 
-  onShow() { this.loadConversations(); },
+  onShow() { applySenior(this); this.loadConversations(); },
 
   async loadConversations() {
     try {

@@ -1,4 +1,5 @@
 import { ensureLogin, errorMessage, imageFor, request } from '../../utils/api';
+import { applySenior } from '../../utils/senior';
 
 const DIFFICULTY: Record<string, { label: string; cls: string }> = {
   easy: { label: '易', cls: 'easy' },
@@ -26,7 +27,7 @@ Page({
     sheetInitialNickname: '',
   },
 
-  onShow() { this.load(); },
+  onShow() { applySenior(this); this.load(); },
 
   async load() {
     this.setData({ status: 'loading' });

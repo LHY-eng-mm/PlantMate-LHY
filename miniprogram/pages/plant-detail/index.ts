@@ -1,4 +1,5 @@
 import { ensureLogin, errorMessage, imageFor, request } from '../../utils/api';
+import { applySenior } from '../../utils/senior';
 
 const LIGHT_LABEL: Record<string, string> = {
   low_to_bright_indirect: '耐阴', low_to_medium_indirect: '半阴',
@@ -26,6 +27,7 @@ Page({
   },
 
   onLoad(options: any) {
+    applySenior(this);
     const id = Number(options.id);
     if (!id) { this.setData({ status: 'error' }); return; }
     this.setData({ id });

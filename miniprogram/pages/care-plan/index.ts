@@ -1,4 +1,5 @@
 import { ensureLogin, errorMessage, request } from '../../utils/api';
+import { applySenior } from '../../utils/senior';
 
 const CARE_COLOR: Record<string, string> = {
   watering: '#2F7BB0', fertilizing: '#B45309', pruning: '#287856', repotting: '#6D4AA8',
@@ -31,14 +32,23 @@ Page({
     monthLabel: '',
     dayTasks: [] as any[],
     completingId: 0,
+    segment: 'calendar' as 'calendar' | 'album',
+    growthRecords: [] as any[],
+    recordSheetVisible: false,
+    recordPhoto: '',
+    recordHeight: '',
+    recordNote: '',
+    recordError: '',
   },
 
   onLoad(options: any) {
+    applySenior(this);
     wx.setNavigationBarTitle({ title: '养护日历' });
     const id = Number(options.id);
     const nickname = decodeURIComponent(options.nickname || '');
     this.setData({ mode: id ? 'plant' : 'global', plantId: id, nickname });
     this.load();
+    this.loadGrowth();
   },
 
   async load() {
@@ -184,5 +194,76 @@ Page({
     } finally {
       this.setData({ completingId: 0 });
     }
+  },
+
+  loadGrowth() {
+    if (this.data.mode !== 'plant') return;
+    const raw = wx.getStorageSync('pm_growth_' + this.data.plantId);
+    const list = Array.isArray(raw) ? raw.slice().sort((a: any, b: any) => (b.createdAt || 0) - (a.createdAt || 0)) : [];
+    this.setData({ growthRecords: list });
+  },
+
+  setSegment(e: any) {
+    this.setData({ segment: e.currentTarget.dataset.seg });
+  },
+
+  openRecordSheet() {
+    this.setData({ recordSheetVisible: true, recordPhoto: '', recordHeight: '', recordNote: '', recordError: '' });
+  },
+  closeRecordSheet() {
+    this.setData({ recordSheetVisible: false });
+  },
+  noop() {},
+
+  chooseGrowthPhoto() {
+    wx.chooseMedia({
+      count: 1, mediaType: ['image'], sourceType: ['album', 'camera'],
+      success: (r: any) => {
+        const temp = r.tempFiles && r.tempFiles[0] ? r.tempFiles[0].tempFilePath : '';
+        this.setData({ recordPhoto: temp, recordError: '' });
+      },
+    });
+  },
+
+  onHeightInput(e: any) { this.setData({ recordHeight: e.detail.value }); },
+  onNoteInput(e: any) { this.setData({ recordNote: e.detail.value }); },
+
+  saveRecord() {
+    if (!this.data.recordPhoto) {
+      this.setData({ recordError: '请先选一张照片' });
+      return;
+    }
+    const plantId = this.data.plantId;
+    const record: any = {
+      id: Date.now(),
+      date: dateKey(new Date()),
+      photo: this.data.recordPhoto,
+      height: this.data.recordHeight,
+      note: this.data.recordNote,
+      createdAt: Date.now(),
+    };
+    try {
+      const saved = wx.getFileSystemManager().saveFileSync(this.data.recordPhoto);
+      record.photo = saved;
+    } catch (error) {
+      // 保存失败时退回临时路径，仍可展示
+    }
+    const key = 'pm_growth_' + plantId;
+    const raw = wx.getStorageSync(key);
+    const list = Array.isArray(raw) ? raw : [];
+    list.push(record);
+    try {
+      wx.setStorageSync(key, list);
+    } catch (error) {
+      wx.showToast({ title: '保存失败，请重试', icon: 'none' });
+      return;
+    }
+    this.setData({ recordSheetVisible: false });
+    this.loadGrowth();
+  },
+
+  previewGrowth(e: any) {
+    const url = e.currentTarget.dataset.url;
+    if (url) wx.previewImage({ urls: [url] });
   },
 });

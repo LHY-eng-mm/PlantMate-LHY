@@ -56,3 +56,40 @@
 .task-card.done{opacity:.6}
 
 .bottom-space{height:120rpx}
+
+/* 日历/成长 切换 */
+.seg-toggle{display:flex;background:#EAF6EF;border-radius:999rpx;padding:4rpx;margin-bottom:20rpx}
+.seg-item{flex:1;height:72rpx;display:flex;align-items:center;justify-content:center;border-radius:999rpx;font-size:26rpx;color:#1B5E40}
+.seg-item.active{background:#287856;color:#FFFFFF}
+
+/* 成长相册 */
+.record-today-btn{height:88rpx;display:flex;align-items:center;justify-content:center;gap:10rpx;border-radius:44rpx;background:var(--pm-grad);color:#FFFFFF;font-size:28rpx;font-weight:700;margin-bottom:20rpx}
+.timeline{position:relative;margin-top:8rpx}
+.timeline::before{content:'';position:absolute;left:32rpx;top:6rpx;bottom:6rpx;width:8rpx;background:#CFE3D6}
+.tl-item{position:relative;padding-left:84rpx;margin-bottom:24rpx}
+.tl-node{position:absolute;left:26rpx;top:36rpx;width:20rpx;height:20rpx;border-radius:50%;background:#287856;box-sizing:border-box}
+.tl-card{display:flex;gap:20rpx;background:#FFFFFF;border-radius:24rpx;padding:24rpx}
+.tl-photo{width:200rpx;height:200rpx;border-radius:16rpx;flex-shrink:0;background:#EDF3EF}
+.tl-info{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center}
+.tl-date{font-size:28rpx;font-weight:600;color:var(--pm-text)}
+.tl-height{font-size:26rpx;color:#366B52;margin-top:10rpx}
+.tl-note{font-size:26rpx;color:var(--pm-text-2);margin-top:8rpx;line-height:1.5}
+.album-foot{text-align:center;font-size:24rpx;color:#5E7066;margin-top:24rpx}
+
+/* 记录弹层 */
+.mask{position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.45);z-index:50}
+.sheet{position:fixed;left:0;right:0;bottom:0;background:#FFFFFF;border-radius:32rpx 32rpx 0 0;padding:24rpx 24rpx calc(24rpx + env(safe-area-inset-bottom));transform:translateY(100%);transition:transform .25s ease;z-index:51;box-sizing:border-box}
+.sheet.show{transform:translateY(0)}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:20rpx}
+.sheet-title{font-size:32rpx;font-weight:700;color:var(--pm-title)}
+.sheet-close{width:88rpx;height:88rpx;display:flex;align-items:center;justify-content:center}
+.sheet-body{display:flex;flex-direction:column}
+.photo-picker{width:200rpx;height:200rpx;border-radius:16rpx;background:#EDF3EF;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8rpx;margin:0 auto 24rpx;overflow:hidden}
+.photo-preview{width:100%;height:100%}
+.photo-hint{font-size:24rpx;color:var(--pm-text-3)}
+.field{margin-bottom:20rpx}
+.field-label{font-size:26rpx;color:var(--pm-text-2);margin-bottom:10rpx}
+.field-input{height:88rpx;background:#F4F8F5;border-radius:16rpx;padding:0 24rpx;font-size:28rpx;box-sizing:border-box;width:100%}
+.field-textarea{width:100%;height:120rpx;background:#F4F8F5;border-radius:16rpx;padding:20rpx 24rpx;font-size:28rpx;box-sizing:border-box}
+.record-error{font-size:26rpx;color:#B42318;margin:-6rpx 0 12rpx}
+.save-btn{height:96rpx;display:flex;align-items:center;justify-content:center;border-radius:20rpx;background:var(--pm-grad);color:#FFFFFF;font-size:30rpx;font-weight:600}

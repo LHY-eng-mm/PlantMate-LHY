@@ -1,4 +1,5 @@
 import { apiOrigin, authHeader, ensureLogin, errorMessage, fileUrl, imageFor, request } from '../../utils/api';
+import { applySenior } from '../../utils/senior';
 
 const CACHE_KEY = 'pm_plants_cache_v1';
 
@@ -19,7 +20,7 @@ Page({
     editInitialLocation: '',
   },
 
-  onShow() { this.load(); },
+  onShow() { applySenior(this); this.load(); },
 
   async load() {
     const cached = wx.getStorageSync(CACHE_KEY);

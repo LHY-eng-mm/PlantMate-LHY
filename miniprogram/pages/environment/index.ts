@@ -1,4 +1,5 @@
 import { ensureLogin, request } from '../../utils/api';
+import { applySenior } from '../../utils/senior';
 
 // 题目 code -> pm-icon 图标名（与问卷页保持一致）
 const CODE_ICON: Record<string, string> = {
@@ -32,6 +33,7 @@ Page({
   },
 
   onShow() {
+    applySenior(this);
     this.load();
   },
 

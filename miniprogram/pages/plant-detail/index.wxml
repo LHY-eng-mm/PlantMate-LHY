@@ -1,4 +1,4 @@
-<view class="detail-page">
+<view class="detail-page {{senior ? 'senior' : ''}}">
   <block wx:if="{{status==='loading'}}">
     <view class="cover-skeleton sk-bg"></view>
     <view class="sk-card sk-bg"></view>

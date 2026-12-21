@@ -1,4 +1,5 @@
 import { ensureLogin, errorMessage, request } from '../../utils/api';
+import { applySenior } from '../../utils/senior';
 
 const TEMPLATE_ID = 'gMcTRqn6EST2x2gMaNCKGGJLzadLGQWAnzv7Uwp-VdQ';
 
@@ -25,7 +26,7 @@ Page({
     savedTip: '',
   },
 
-  async onShow() { this.load(); },
+  async onShow() { applySenior(this); this.load(); },
 
   async load() {
     this.setData({ status: 'loading' });

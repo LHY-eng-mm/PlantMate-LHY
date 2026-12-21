@@ -1,4 +1,5 @@
 import { ensureLogin, errorMessage, request } from '../../utils/api';
+import { applySenior } from '../../utils/senior';
 
 const DRAFT_KEY = 'pm_quiz_draft_v1';
 const UNLOAD_MSG = '测评还没完成，退出后本次作答不会保存';
@@ -59,6 +60,7 @@ Page({
   },
 
   onLoad(options: any) {
+    applySenior(this);
     const isEdit = options && options.mode === 'edit';
     this.setData({ isEdit });
     if (isEdit) wx.setNavigationBarTitle({ title: '修改环境画像' });

@@ -1,4 +1,5 @@
 import { ensureLogin, errorMessage, request } from '../../utils/api';
+import { applySenior } from '../../utils/senior';
 
 const FIELDS = [
   { key: 'watering_days', title: '浇水', desc: '每隔多少天浇一次水', min: 1, max: 90 },
@@ -43,6 +44,7 @@ Page({
   },
 
   onLoad(o: any) {
+    applySenior(this);
     const id = Number(o.id);
     this.setData({ id, nickname: decodeURIComponent(o.nickname || '') });
     this.load();

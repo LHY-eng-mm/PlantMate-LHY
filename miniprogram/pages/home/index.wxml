@@ -1,4 +1,4 @@
-<view class="page">
+<view class="page {{senior ? 'senior' : ''}}">
   <view wx:if="{{showRefreshBanner}}" class="refresh-banner" bindtap="retryRefresh">内容刷新失败，点击重试</view>
 
   <!-- 未测评：引导卡 -->
@@ -26,6 +26,33 @@
     <view class="greeting-row">
       <text class="greeting-name">你好，{{nickname}}</text>
       <text class="greeting-date">{{todayLabel}}</text>
+    </view>
+
+    <!-- 空中花园总览卡 -->
+    <view class="overview-card">
+      <view class="overview-main">
+        <view class="ring-wrap">
+          <view class="ring" style="background: conic-gradient(var(--pm-primary) {{pct}}%, #EAF6EF {{pct}}% 100%)">
+            <view class="ring-inner"><view class="ring-pct">{{pct}}%</view></view>
+          </view>
+          <view class="ring-label">今日完成度</view>
+        </view>
+        <view class="overview-grid">
+          <view class="ov-item"><view class="ov-num">{{pendingCount}}</view><view class="ov-label">待办</view></view>
+          <view class="ov-item"><view class="ov-num">{{doneCount}}</view><view class="ov-label">已完成</view></view>
+          <view class="ov-item"><view class="ov-num">{{postponedCount}}</view><view class="ov-label">已顺延</view></view>
+          <view class="ov-item"><view class="ov-num">{{skippedCount}}</view><view class="ov-label">已跳过</view></view>
+        </view>
+      </view>
+      <view class="overview-status">{{overviewStatus}}</view>
+    </view>
+
+    <!-- 快捷入口 -->
+    <view class="quick-entry-row">
+      <view class="quick-entry" bindtap="goGardenPlan"><view class="qe-icon"><pm-icon name="plant" tone="green" size="48"/></view><view class="qe-text">花园方案</view></view>
+      <view class="quick-entry" bindtap="goCarePlanList"><view class="qe-icon"><pm-icon name="calendar" tone="green" size="48"/></view><view class="qe-text">养护日历</view></view>
+      <view class="quick-entry" bindtap="goAiAssistant"><view class="qe-icon"><pm-icon name="chat" tone="green" size="48"/></view><view class="qe-text">AI 助手</view></view>
+      <view class="quick-entry" bindtap="goEnvironment"><view class="qe-icon"><pm-icon name="home" tone="green" size="48"/></view><view class="qe-text">环境画像</view></view>
     </view>
 
     <view class="care-header">

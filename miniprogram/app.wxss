@@ -57,3 +57,154 @@ page{
 .section-title{font-size:32rpx;font-weight:800;margin:34rpx 0 18rpx}
 .empty{text-align:center;padding:50rpx 20rpx;color:#5E7066}
 .hero-orb{position:absolute;border-radius:50%;filter:blur(2rpx);opacity:.7}
+
+/* ===== 大字模式（长辈模式） ===== */
+.senior button{min-height:104rpx!important}
+.senior .greeting-name{font-size:36rpx!important}
+.senior .greeting-date{font-size:28rpx!important}
+.senior .care-title,.senior .section-title{font-size:40rpx!important}
+.senior .count-pill{font-size:28rpx!important;height:52rpx!important}
+.senior .group-name,.senior .saved-name,.senior .task-label{font-size:34rpx!important}
+.senior .group-sub,.senior .task-sub,.senior .saved-subtitle,.senior .saved-cycle{font-size:28rpx!important}
+.senior .task-done-btn{font-size:30rpx!important;min-width:150rpx!important;min-height:88rpx!important}
+.senior .task-more{width:84rpx!important;height:84rpx!important}
+.senior .overview-status{font-size:30rpx!important}
+.senior .ov-num{font-size:38rpx!important}
+.senior .ov-label,.senior .ring-label,.senior .qe-text,.senior .grid-text{font-size:28rpx!important}
+.senior .guide-title{font-size:48rpx!important}
+.senior .guide-sub{font-size:32rpx!important}
+.senior .guide-point{font-size:30rpx!important}
+.senior .nickname{font-size:44rpx!important}
+.senior .slogan,.senior .stat-label,.senior .service-desc{font-size:28rpx!important}
+.senior .stat-num{font-size:52rpx!important}
+.senior .service-title{font-size:34rpx!important}
+.senior .chat-title{font-size:34rpx!important}
+.senior .bubble{font-size:32rpx!important}
+.senior .msg-time,.senior .source-line,.senior .source-label,.senior .chip,.senior .history-trigger,.senior .new-chat{font-size:28rpx!important}
+.senior .input{font-size:32rpx!important}
+.senior .cal-title{font-size:36rpx!important}
+.senior .day-label,.senior .task-time,.senior .task-note,.senior .task-nickname{font-size:28rpx!important}
+.senior .task-action{font-size:34rpx!important}
+.senior .row-title{font-size:34rpx!important}
+.senior .row-desc,.senior .field-desc,.senior .field-suggest,.senior .subtitle,.senior .std-tip{font-size:28rpx!important}
+.senior .field-title{font-size:34rpx!important}
+.senior .gp-sub,.senior .gp-slider-label,.senior .gp-layer-name,.senior .gp-metric-l,.senior .gp-legend-item,.senior .gp-disclaimer,.senior .gp-list-meta,.senior .gp-est{font-size:28rpx!important}
+.senior .gp-plan-name,.senior .gp-metric-v,.senior .gp-list-name{font-size:34rpx!important}
+.senior .gp-plan-price{font-size:52rpx!important}
+.senior .gp-compare-btn,.senior .gp-list-btn,.senior .gp-compare-go{font-size:30rpx!important}
+
+/* ===== 大字模式补齐（第 6 批） ===== */
+/* 首页 */
+.senior .celebrate-title{font-size:32rpx!important}
+.senior .celebrate-sub{font-size:28rpx!important}
+.senior .ring-pct{font-size:44rpx!important}
+.senior .task-done-btn{min-height:96rpx!important}
+.senior .task-more{width:88rpx!important;height:88rpx!important}
+
+/* 推荐 */
+.senior .badge{font-size:28rpx!important}
+.senior .latin{font-size:28rpx!important}
+.senior .pet-pill{font-size:28rpx!important}
+.senior .diff{font-size:28rpx!important}
+.senior .pet-tag{font-size:28rpx!important}
+.senior .score-pill{font-size:30rpx!important}
+.senior .card-subtitle{font-size:32rpx!important}
+.senior .reason-title{font-size:34rpx!important}
+.senior .reason-text{font-size:32rpx!important}
+.senior .reason-more{font-size:30rpx!important}
+.senior.recommend-page .key-value{font-size:34rpx!important}
+.senior .key-label{font-size:28rpx!important}
+.senior .care-toggle{font-size:32rpx!important;min-height:88rpx!important}
+.senior.recommend-page .care-text{font-size:30rpx!important}
+.senior.recommend-page .tip{font-size:30rpx!important}
+.senior .main-btn{min-height:104rpx!important}
+.senior .sec-btn{font-size:32rpx!important;min-height:104rpx!important}
+.senior .bar-note{font-size:28rpx!important}
+.senior.recommend-page .plant-card{height:auto!important;min-height:100%!important}
+
+/* 我的植物 */
+.senior .assistant-text{font-size:32rpx!important}
+.senior .plant-body .plant-name{font-size:36rpx!important}
+.senior .plant-sub{font-size:28rpx!important;white-space:normal!important;overflow:visible!important;text-overflow:clip!important;line-height:1.5!important}
+.senior .plan-btn{font-size:30rpx!important;min-height:96rpx!important}
+
+/* 测评 */
+.senior .q-title{font-size:44rpx!important}
+.senior .q-desc{font-size:30rpx!important}
+.senior .option-label{font-size:32rpx!important}
+.senior .option{min-height:112rpx!important}
+.senior .stage{font-size:28rpx!important}
+.senior .option-selected{font-size:28rpx!important}
+.senior .privacy-text{font-size:28rpx!important}
+.senior .gen-step{font-size:28rpx!important}
+.senior .topbar-center{font-size:28rpx!important}
+.senior .topbar-btn{font-size:28rpx!important}
+.senior .submit-error-text{font-size:28rpx!important}
+.senior .submit-error-btn{min-height:88rpx!important;font-size:30rpx!important}
+.senior .edit-save-btn{height:104rpx!important;font-size:36rpx!important}
+.senior .gen-title{font-size:34rpx!important}
+
+/* 环境画像 */
+.senior .profile-title{font-size:36rpx!important}
+.senior .group-title{font-size:34rpx!important}
+.senior .summary-chip{font-size:28rpx!important;height:64rpx!important}
+.senior .row-label{font-size:32rpx!important}
+.senior .row-value{font-size:32rpx!important}
+.senior .row{min-height:104rpx!important}
+.senior .edit-btn{height:104rpx!important;font-size:36rpx!important}
+
+/* 植物详情 */
+.senior.detail-page .care-text{font-size:32rpx!important}
+.senior.detail-page .tip{font-size:32rpx!important}
+.senior .plan-link{font-size:30rpx!important}
+
+/* 养护日历（含成长相册） */
+.senior .seg-item{font-size:32rpx!important}
+.senior .toggle-item{font-size:30rpx!important;min-width:96rpx!important}
+.senior .fchip{font-size:30rpx!important;height:72rpx!important}
+.senior .month-label{font-size:32rpx!important}
+.senior .month-num{font-size:32rpx!important}
+.senior .tl-date{font-size:34rpx!important}
+.senior .tl-height{font-size:30rpx!important}
+.senior .tl-note{font-size:30rpx!important}
+.senior .album-foot{font-size:28rpx!important}
+.senior .photo-hint{font-size:28rpx!important}
+.senior .record-error{font-size:28rpx!important}
+.senior .record-today-btn{font-size:32rpx!important}
+.senior .sheet-title{font-size:36rpx!important}
+.senior .field-label{font-size:30rpx!important}
+.senior .field-input{font-size:32rpx!important}
+.senior .field-textarea{font-size:32rpx!important}
+.senior .save-btn{font-size:36rpx!important;height:104rpx!important}
+.senior .complete-btn{min-height:88rpx!important}
+
+/* 我的 */
+.senior .logout{font-size:32rpx!important;height:104rpx!important}
+
+/* AI 助手 */
+.senior .history-top{font-size:36rpx!important}
+.senior .conversation-title{font-size:32rpx!important}
+.senior .conversation-time{font-size:28rpx!important}
+.senior .source-item-title{font-size:32rpx!important}
+.senior .source-item-snippet{font-size:30rpx!important}
+.senior .source-footer{font-size:28rpx!important}
+.senior .source-score{font-size:28rpx!important}
+.senior .error-text{font-size:28rpx!important}
+.senior .error-retry{height:88rpx!important;font-size:30rpx!important}
+
+/* 提醒设置 */
+.senior .time-box{font-size:36rpx!important}
+.senior .opt{font-size:30rpx!important}
+.senior .plant-row .plant-name{font-size:32rpx!important}
+.senior .plan-line{font-size:28rpx!important}
+.senior .plant-plan-off{font-size:28rpx!important}
+.senior .saved-tip{font-size:28rpx!important}
+
+/* 个性化养护 */
+.senior.page>.title{font-size:36rpx!important}
+.senior .restore{font-size:32rpx!important}
+
+/* 花园方案 */
+.senior .gp-plant-name{font-size:26rpx!important}
+.senior .gp-recommend-tag{font-size:28rpx!important}
+.senior .gp-compare-info{font-size:30rpx!important}
