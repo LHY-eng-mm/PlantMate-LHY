@@ -1,47 +1,147 @@
 import { ensureLogin, errorMessage, request } from '../../utils/api';
 
+const GREETING = '你好，我是 PlantMate 养护小助手，可以问我「黄叶怎么办」「多久浇水」「怎么施肥」等问题。我会结合你的植物档案给出建议。';
+const IMAGE_REPLY = '照片已收到。当前版本还不能自动识别病征，请补充描述：哪片叶子、什么颜色、持续几天、近期浇水和光照情况。';
+
+function fmtTime(iso?: string) {
+  const d = iso ? new Date(iso) : new Date();
+  if (isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (d.toDateString() === new Date().toDateString()) return hm;
+  return `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`;
+}
+
 Page({
-  data:{
-    messages:[
-      {role:'assistant', text:'你好，我是 PlantMate 养护小助手 🌿 可以问我“黄叶怎么办”“多久浇水”“怎么施肥”等问题。我会结合你的植物档案给出建议。'}
-    ] as any[],
-    input:'', sending:false, conversationId:0, conversations:[] as any[], historyVisible:false,
+  data: {
+    messages: [{ role: 'assistant', text: GREETING, source: '', sources: null, time: '' }] as any[],
+    input: '',
+    sending: false,
+    conversationId: 0,
+    conversations: [] as any[],
+    historyVisible: false,
+    scrollIntoView: '',
+    sourceSheetVisible: false,
+    sourceList: [] as any[],
   },
-  async onShow(){ await this.loadConversations(); },
-  async loadConversations(){
-    try{ await ensureLogin(); this.setData({conversations:await request<any[]>('/me/ai/conversations')}); }catch(_){}
-  },
-  toggleHistory(){ this.setData({historyVisible:!this.data.historyVisible}); },
-  newConversation(){ this.setData({conversationId:0,historyVisible:false,messages:[{role:'assistant',text:'你好，我是 PlantMate 养护小助手 🌿 可以问我“黄叶怎么办”“多久浇水”“怎么施肥”等问题。我会结合你的植物档案给出建议。'}]}); },
-  async openConversation(e:any){
-    const id=Number(e.currentTarget.dataset.id);
-    try{
-      const messages=await request<any[]>(`/me/ai/conversations/${id}/messages`);
-      this.setData({conversationId:id,historyVisible:false,messages:messages.map((m:any)=>({role:m.role,text:m.content}))});
-    }catch(error){wx.showToast({title:errorMessage(error,'加载会话失败'),icon:'none'});}
-  },
-  deleteConversation(e:any){
-    const id=Number(e.currentTarget.dataset.id);
-    wx.showModal({title:'删除聊天记录',content:'删除后无法恢复，是否继续？',confirmColor:'#c65d54',success:async(r)=>{if(!r.confirm)return;try{await request(`/me/ai/conversations/${id}`,'DELETE');const conversations=this.data.conversations.filter((item:any)=>item.id!==id);this.setData({conversations});if(this.data.conversationId===id)this.newConversation();wx.showToast({title:'已删除',icon:'success'});}catch(error){wx.showToast({title:errorMessage(error,'删除失败'),icon:'none'});}}});
-  },
-  onInput(e:any){ this.setData({input:e.detail.value}); },
-  async send(){
-    const question = this.data.input.trim();
-    if(!question || this.data.sending) return;
-    this.setData({
-      messages: [...this.data.messages, {role:'user', text:question}],
-      input:'', sending:true,
-    });
-    try{
+
+  onShow() { this.loadConversations(); },
+
+  async loadConversations() {
+    try {
       await ensureLogin();
-      const res = await request<any>('/me/ai/ask','POST',{question,conversation_id:this.data.conversationId||undefined});
-      this.setData({conversationId:res.conversation_id});
-      this.setData({ messages:[...this.data.messages, {role:'assistant', text:res.answer}] });
-      this.loadConversations();
-    }catch(error){
-      this.setData({ messages:[...this.data.messages, {role:'assistant', text: errorMessage(error,'暂时无法回答，请稍后再试')}] });
-    }finally{
-      this.setData({sending:false});
+      const list = await request<any[]>('/me/ai/conversations');
+      this.setData({ conversations: list.map((c: any) => ({ ...c, time_label: fmtTime(c.updated_at || c.created_at) })) });
+    } catch (_) {}
+  },
+
+  toggleHistory() { this.setData({ historyVisible: !this.data.historyVisible }); },
+
+  newConversation() {
+    this.setData({
+      conversationId: 0,
+      historyVisible: false,
+      messages: [{ role: 'assistant', text: GREETING, source: '', sources: null, time: '' }],
+      input: '',
+      scrollIntoView: '',
+    });
+  },
+
+  async openConversation(e: any) {
+    const id = Number(e.currentTarget.dataset.id);
+    try {
+      const msgs = await request<any[]>(`/me/ai/conversations/${id}/messages`);
+      const messages = msgs.map((m: any) => ({ role: m.role, text: m.content, source: m.source || '', sources: m.sources || null, time: fmtTime(m.created_at) }));
+      this.setData({ conversationId: id, historyVisible: false, messages });
+      this.scrollTo(messages.length - 1);
+    } catch (error) {
+      wx.showToast({ title: errorMessage(error, '加载会话失败'), icon: 'none' });
     }
-  }
+  },
+
+  deleteConversation(e: any) {
+    const id = Number(e.currentTarget.dataset.id);
+    wx.showModal({
+      title: '删除聊天记录',
+      content: '删除后无法恢复，是否继续？',
+      confirmColor: '#b42318',
+      success: async (r) => {
+        if (!r.confirm) return;
+        try {
+          await request(`/me/ai/conversations/${id}`, 'DELETE');
+          this.setData({ conversations: this.data.conversations.filter((item: any) => item.id !== id) });
+          if (this.data.conversationId === id) this.newConversation();
+          wx.showToast({ title: '已删除', icon: 'success' });
+        } catch (error) {
+          wx.showToast({ title: errorMessage(error, '删除失败'), icon: 'none' });
+        }
+      },
+    });
+  },
+
+  onInput(e: any) { this.setData({ input: e.detail.value }); },
+
+  scrollTo(index: number) {
+    wx.nextTick(() => this.setData({ scrollIntoView: 'msg-' + index }));
+  },
+
+  quickAsk(e: any) { this.send(e.currentTarget.dataset.q); },
+
+  async send(question?: any) {
+    const raw = typeof question === 'string' ? question : this.data.input;
+    const q = (raw || '').trim();
+    if (!q || this.data.sending) return;
+    const now = fmtTime();
+    const messages = [...this.data.messages, { role: 'user', text: q, time: now }];
+    const typingIndex = messages.length;
+    messages.push({ role: 'assistant', typing: true });
+    this.setData({ messages, input: '', sending: true });
+    this.scrollTo(typingIndex);
+    try {
+      await ensureLogin();
+      const res = await request<any>('/me/ai/ask', 'POST', { question: q, conversation_id: this.data.conversationId || undefined });
+      const next = this.data.messages.map((m: any, i: number) => (i === typingIndex
+        ? { role: 'assistant', text: res.answer, source: res.source || '', sources: res.sources || null, time: fmtTime() }
+        : m));
+      this.setData({ conversationId: res.conversation_id, messages: next });
+      this.scrollTo(next.length - 1);
+      this.loadConversations();
+    } catch (error) {
+      const failed = this.data.messages.filter((m: any, i: number) => i !== typingIndex);
+      failed.push({ role: 'error', text: '发送失败', retry: q, time: fmtTime() });
+      this.setData({ messages: failed });
+      this.scrollTo(failed.length - 1);
+    } finally {
+      this.setData({ sending: false });
+    }
+  },
+
+  retrySend(e: any) {
+    const q = e.currentTarget.dataset.q;
+    this.setData({ messages: this.data.messages.filter((m: any) => m.role !== 'error') }, () => this.send(q));
+  },
+
+  choosePhoto() {
+    wx.chooseMedia({
+      count: 1, mediaType: ['image'], sourceType: ['album', 'camera'],
+      success: (res) => {
+        const path = res.tempFiles[0].tempFilePath;
+        const messages = [
+          ...this.data.messages,
+          { role: 'user', image: path, text: '', time: fmtTime() },
+          { role: 'assistant', text: IMAGE_REPLY, source: '', sources: null, time: fmtTime() },
+        ];
+        this.setData({ messages });
+        this.scrollTo(messages.length - 1);
+      },
+    });
+  },
+
+  openSource(e: any) {
+    const msg = this.data.messages[e.currentTarget.dataset.i];
+    const sources = (msg && msg.sources) || [];
+    this.setData({ sourceSheetVisible: true, sourceList: sources.slice(0, 3) });
+  },
+  closeSource() { this.setData({ sourceSheetVisible: false }); },
+  noop() {},
 });

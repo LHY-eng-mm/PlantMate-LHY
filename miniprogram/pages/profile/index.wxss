@@ -1,15 +1,41 @@
-.profile-head{display:flex;align-items:center;gap:24rpx;background:linear-gradient(135deg,#e0f5e8,#fff0c8);padding:32rpx;border-radius:32rpx}
-.avatar{width:110rpx;height:110rpx;line-height:110rpx;text-align:center;border-radius:50%;background:#fff;font-size:58rpx;box-shadow:var(--pm-shadow-card)}
-.menu{display:flex;align-items:center;gap:20rpx}
-.menu-icon{width:76rpx;height:76rpx;line-height:76rpx;text-align:center;border-radius:24rpx;font-size:38rpx}
-.purple{background:#eee5ff}
-.yellow{background:#fff0c7}
-.blue{background:#dff0ff}
-.green{background:#dff4e7;color:#287856}
-.grow{flex:1}
-.menu-title{font-weight:800;margin-bottom:5rpx}
-.logout{margin-top:45rpx;border-radius:999rpx;color:#a05b5b;background:#fff!important}
-.avatar-img{width:110rpx;height:110rpx;border-radius:50%;box-shadow:var(--pm-shadow-card)}
-.profile-head{position:relative}
-.profile-head .grow{flex:1}
-.edit-arrow{position:absolute;right:28rpx;top:28rpx;color:rgba(25,75,52,.5);font-size:28rpx}
+.page{min-height:100vh;padding:24rpx 24rpx 60rpx;box-sizing:border-box;background:var(--pm-bg)}
+
+/* 骨架屏 */
+.sk-bg{background:#EDF3EF;border-radius:24rpx;animation:sk-pulse 1.2s ease-in-out infinite}
+@keyframes sk-pulse{0%{background:#EDF3EF}50%{background:#F7FBF8}100%{background:#EDF3EF}}
+.head-sk{height:224rpx;margin-bottom:24rpx}
+.sk{height:112rpx;margin-bottom:24rpx}
+
+/* 头部 */
+.profile-head{display:flex;align-items:center;gap:24rpx;padding:32rpx;border-radius:32rpx;background:linear-gradient(135deg,#EAF6EF 0%,#FFF7E6 100%)}
+.avatar-wrap{position:relative;width:128rpx;height:128rpx;flex-shrink:0}
+.avatar-img{width:128rpx;height:128rpx;border-radius:50%;background:#EAF6EF}
+.avatar-ph{width:128rpx;height:128rpx;border-radius:50%;background:#EAF6EF;display:flex;align-items:center;justify-content:center}
+.camera-badge{position:absolute;right:-2rpx;bottom:-2rpx;width:36rpx;height:36rpx;border-radius:50%;background:#287856;display:flex;align-items:center;justify-content:center;border:2rpx solid #fff}
+.head-info{flex:1;min-width:0}
+.nickname{font-size:40rpx;font-weight:800;color:var(--pm-title)}
+.slogan{margin-top:6rpx;font-size:26rpx;color:var(--pm-text-3)}
+
+/* 数据卡 */
+.stats-card{display:flex;margin:-48rpx 24rpx 0;padding:0 8rpx;height:152rpx;box-sizing:border-box;background:#fff;border-radius:24rpx;box-shadow:var(--pm-shadow-card)}
+.stat{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.stat-num{font-size:48rpx;font-weight:800;color:var(--pm-title)}
+.stat-label{margin-top:6rpx;font-size:24rpx;color:var(--pm-text-3)}
+
+/* 快捷宫格 */
+.grid{display:flex;margin:24rpx 0;background:#fff;border-radius:24rpx;padding:24rpx 0;box-shadow:var(--pm-shadow-card)}
+.grid-item{flex:1;display:flex;flex-direction:column;align-items:center}
+.grid-icon{width:80rpx;height:80rpx;border-radius:24rpx;background:var(--pm-primary-soft);display:flex;align-items:center;justify-content:center}
+.grid-text{margin-top:12rpx;font-size:24rpx;color:var(--pm-text)}
+
+/* 服务列表 */
+.service-card{background:#fff;border-radius:24rpx;padding:0 24rpx;box-shadow:var(--pm-shadow-card);margin-bottom:24rpx}
+.service-row{display:flex;align-items:center;gap:20rpx;min-height:96rpx;border-bottom:1rpx solid #EEF4F0}
+.service-row:last-child{border-bottom:0}
+.service-icon{width:72rpx;height:72rpx;border-radius:20rpx;background:var(--pm-primary-soft);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.service-info{flex:1;min-width:0}
+.service-title{font-size:30rpx;color:var(--pm-text)}
+.service-desc{margin-top:4rpx;font-size:24rpx;color:var(--pm-text-3)}
+
+/* 退出登录 */
+.logout{margin-top:24rpx;padding-top:24rpx;border-top:1rpx solid #EEF4F0;display:flex;align-items:center;justify-content:center;height:88rpx;box-sizing:border-box;font-size:28rpx;color:var(--pm-danger)}

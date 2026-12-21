@@ -1,11 +1,91 @@
 <view class="page">
-  <view class="title">{{nickname}}的养护计划</view>
-  <view wx:if="{{loading}}" class="card">加载中…</view>
-  <view wx:elif="{{!tasks.length}}" class="card empty">还没有生成养护任务</view>
-  <view class="card task-item" wx:for="{{tasks}}" wx:key="id">
-    <text class="tag {{item.status}}">{{item.status_label}}</text>
-    <view class="task-action">{{item.action_label}}</view>
-    <view wx:if="{{item.note}}" class="task-note">{{item.note}}</view>
-    <view class="task-date">{{item.date_label}}</view>
+  <view class="top">
+    <view class="cal-title">{{mode==='plant' ? nickname + '的养护日历' : '全部植物'}}</view>
+    <view class="view-toggle">
+      <view class="toggle-item {{view==='week'?'active':''}}" bindtap="setWeek">周</view>
+      <view class="toggle-item {{view==='month'?'active':''}}" bindtap="setMonth">月</view>
+    </view>
   </view>
+
+  <block wx:if="{{status==='loading'}}">
+    <view class="sk sk-bg"></view>
+    <view class="sk sk-bg"></view>
+    <view class="sk sk-bg"></view>
+  </block>
+
+  <block wx:elif="{{status==='error'}}">
+    <pm-state type="error" actionText="重试" bind:action="retry"/>
+  </block>
+
+  <block wx:elif="{{!allTasks.length}}">
+    <pm-state type="empty" title="还没有养护任务" desc="添加植物后会自动生成"/>
+  </block>
+
+  <block wx:else>
+    <!-- 周视图 -->
+    <block wx:if="{{view==='week'}}">
+      <view class="week-row">
+        <view class="arrow" bindtap="prevWeek"><pm-icon name="chevron-left" tone="gray" size="40"/></view>
+        <view class="week-days">
+          <view class="day" wx:for="{{weekDays}}" wx:key="date" data-date="{{item.date}}" bindtap="selectDate">
+            <view class="day-label">{{item.weekLabel}}</view>
+            <view class="day-num {{item.isSelected?'selected':''}} {{item.isToday?'today':''}}">{{item.dayNum}}</view>
+            <view class="dots">
+              <view class="dot" wx:for="{{item.dots}}" wx:for-item="dot" wx:key="*this" style="background:{{dot}}"></view>
+            </view>
+          </view>
+        </view>
+        <view class="arrow" bindtap="nextWeek"><pm-icon name="chevron-right" tone="gray" size="40"/></view>
+      </view>
+    </block>
+
+    <!-- 月视图 -->
+    <block wx:else>
+      <view class="month-head">
+        <view class="arrow" bindtap="prevMonth"><pm-icon name="chevron-left" tone="gray" size="40"/></view>
+        <view class="month-label">{{monthLabel}}</view>
+        <view class="arrow" bindtap="nextMonth"><pm-icon name="chevron-right" tone="gray" size="40"/></view>
+      </view>
+      <view class="month-grid">
+        <view class="month-weekday" wx:for="{{['一','二','三','四','五','六','日']}}" wx:key="*this">{{item}}</view>
+        <view class="month-day {{item.inMonth?'':'out'}} {{item.isToday?'today':''}} {{item.isSelected?'selected':''}}" wx:for="{{monthGrid}}" wx:key="date" data-date="{{item.date}}" bindtap="selectDate">
+          <view class="month-num">{{item.dayNum}}</view>
+          <view class="dots">
+            <view class="dot" wx:for="{{item.dots}}" wx:for-item="dot" wx:key="*this" style="background:{{dot}}"></view>
+          </view>
+        </view>
+      </view>
+    </block>
+
+    <!-- 筛选 -->
+    <view class="filter-chips">
+      <view class="fchip {{filter==='all'?'active':''}}" data-f="all" bindtap="setFilter">全部</view>
+      <view class="fchip {{filter==='pending'?'active':''}}" data-f="pending" bindtap="setFilter">待办</view>
+      <view class="fchip {{filter==='completed'?'active':''}}" data-f="completed" bindtap="setFilter">已完成</view>
+    </view>
+
+    <!-- 当日任务 -->
+    <block wx:if="{{!dayTasks.length}}">
+      <pm-state type="empty" title="{{filter==='all' ? '这一天没有养护安排' : '当前筛选下没有任务'}}" desc="{{filter==='all' ? '可以看看其他日期' : '切换筛选看看其他状态'}}" secondaryText="回到今天" bind:secondary="backToday"/>
+    </block>
+    <block wx:else>
+      <view class="task-card {{item.status==='completed'||item.status==='skipped'?'done':''}}" wx:for="{{dayTasks}}" wx:key="id">
+        <view class="task-bar" style="background:{{item.color}}"></view>
+        <view class="task-body">
+          <view class="task-action">{{item.action}}</view>
+          <view wx:if="{{item.note}}" class="task-note">{{item.note}}</view>
+          <view class="task-meta">
+            <text class="task-time">{{item.timeLabel}}</text>
+            <text wx:if="{{mode==='global' && item.nickname}}" class="task-nickname">{{item.nickname}}</text>
+          </view>
+          <view wx:if="{{item.status==='postponed'}}" class="tag postponed">已延期</view>
+          <view wx:if="{{item.status==='skipped'}}" class="tag skipped">已跳过</view>
+        </view>
+        <view wx:if="{{item.status==='pending'||item.status==='postponed'}}" class="complete-btn" data-id="{{item.id}}" catchtap="complete">完成</view>
+        <view wx:elif="{{item.status==='completed'}}" class="done-check"><pm-icon name="check" tone="green" size="32"/></view>
+      </view>
+    </block>
+  </block>
+
+  <view class="bottom-space"></view>
 </view>

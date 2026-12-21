@@ -1,10 +1,16 @@
-.page{min-height:100vh;padding:28rpx 24rpx}
-.form-card{background:#fff;border-radius:24rpx;padding:34rpx 28rpx;box-shadow:var(--pm-shadow-card)}
-.avatar-picker{position:relative;display:block;width:152rpx;height:152rpx;margin:0 auto 40rpx;padding:0;border-radius:50%;overflow:hidden;background:#e6f3e8}
-.avatar-picker::after,.submit::after{border:none}
-.avatar-preview{width:100%;height:100%;display:block}
-.avatar-hint{position:absolute;left:0;right:0;bottom:0;padding:10rpx 0;background:rgba(21,69,46,.62);color:#fff;font-size:24rpx}
+.page{min-height:100vh;padding:28rpx 24rpx;box-sizing:border-box;background:var(--pm-bg)}
+.form-card{background:#fff;border-radius:24rpx;padding:40rpx 28rpx 32rpx;box-shadow:var(--pm-shadow-card)}
+
+.avatar-box{width:160rpx;height:160rpx;margin:0 auto;border-radius:50%;overflow:hidden;background:var(--pm-primary-soft);border:4rpx solid #fff;box-shadow:var(--pm-shadow-card);box-sizing:border-box}
+.avatar-img{width:100%;height:100%;display:block}
+.avatar-ph{width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+
+.change-avatar{display:flex;align-items:center;justify-content:center;height:88rpx;margin:0 auto 32rpx;background:transparent;color:#287856;font-size:26rpx;line-height:1}
+.change-avatar::after{border:none}
+
 .field{margin-bottom:32rpx}
-.label{margin-bottom:12rpx;font-size:25rpx;font-weight:700;color:#355845}
-.input{height:82rpx;box-sizing:border-box;padding:0 24rpx;border:2rpx solid #dcece0;border-radius:16rpx;background:#f8fbf9;font-size:27rpx;color:#194b34}
-.submit{background:linear-gradient(135deg,#38a871,#24704f)!important;color:#fff!important;border-radius:999rpx;font-weight:800}
+.label{display:block;margin-bottom:12rpx;font-size:26rpx;font-weight:600;color:var(--pm-text-2)}
+.input{height:88rpx;box-sizing:border-box;padding:0 24rpx;border:2rpx solid var(--pm-input-line);border-radius:16rpx;background:#fff;font-size:28rpx;color:var(--pm-text)}
+
+.submit{width:100%;height:96rpx;padding:0;display:flex;align-items:center;justify-content:center;font-size:32rpx;box-sizing:border-box;background:var(--pm-grad)!important;color:#fff!important;border-radius:48rpx;font-weight:800}
+.submit::after{border:none}

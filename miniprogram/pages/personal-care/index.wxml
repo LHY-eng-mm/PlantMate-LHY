@@ -1,1 +1,36 @@
-<view class="page"><view class="title">{{nickname}}的个性化养护</view><view class="subtitle">填写需要提醒的周期；留空表示不创建该项提醒。</view><view class="card"><view class="field" wx:for="{{fields}}" wx:key="key"><view><view class="field-title">{{item.title}}</view><view class="field-desc">{{item.desc}}</view></view><view class="number-box"><input type="number" value="{{item.value}}" data-key="{{item.key}}" bindinput="onInput"/><text>天</text></view></view></view><view class="tip">保存后将按以上周期生成提醒任务，并替换当前未完成的标准养护计划。</view><button class="save" loading="{{saving}}" bindtap="save">保存个性化养护</button></view>
+<view class="page">
+  <block wx:if="{{status==='loading'}}">
+    <view class="sk sk-bg"></view>
+    <view class="sk sk-bg"></view>
+    <view class="sk sk-bg"></view>
+    <view class="sk sk-bg"></view>
+  </block>
+
+  <block wx:elif="{{status==='error'}}">
+    <pm-state type="error" actionText="重试" bind:action="retry"/>
+  </block>
+
+  <block wx:else>
+    <view class="title">{{nickname}}的个性化养护</view>
+    <view class="subtitle">填写需要提醒的周期；留空表示不创建该项提醒。</view>
+    <view wx:if="{{!enabled}}" class="std-tip">当前使用品种标准周期，修改并保存后启用个性化</view>
+
+    <view class="fields">
+      <view class="field" wx:for="{{fields}}" wx:key="key">
+        <view class="field-info">
+          <view class="field-title">{{item.title}}</view>
+          <view class="field-desc">{{item.desc}}</view>
+          <view wx:if="{{item.suggestion}}" class="field-suggest">品种建议：{{item.suggestion}}</view>
+        </view>
+        <view class="stepper">
+          <view class="step-btn" data-key="{{item.key}}" data-delta="-1" bindtap="onStep">−</view>
+          <input class="step-input" type="number" value="{{item.value}}" placeholder="{{item.placeholder}}" placeholder-class="ph" data-key="{{item.key}}" bindinput="onInput" bindblur="onBlur"/>
+          <view class="step-btn" data-key="{{item.key}}" data-delta="1" bindtap="onStep">＋</view>
+        </view>
+      </view>
+    </view>
+
+    <button class="save" loading="{{saving}}" bindtap="save">保存个性化养护</button>
+    <view class="restore" bindtap="restore">恢复品种标准周期</view>
+  </block>
+</view>

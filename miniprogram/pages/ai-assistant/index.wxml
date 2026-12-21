@@ -1,21 +1,88 @@
 <view class="page">
-  <view class="chat-head"><view class="chat-title">养护助手</view><view class="history-trigger" bindtap="toggleHistory">历史会话</view></view>
-  <scroll-view scroll-y class="chat-area">
-    <view class="msg {{item.role}}" wx:for="{{messages}}" wx:key="index">
-      <view class="bubble">{{item.text}}</view>
+  <view class="chat-head">
+    <view class="chat-title">养护助手</view>
+    <view class="history-trigger" bindtap="toggleHistory">历史会话</view>
+  </view>
+
+  <scroll-view scroll-y class="chat-area" scroll-into-view="{{scrollIntoView}}" scroll-with-animation>
+    <view class="msg-row {{item.role}}" wx:for="{{messages}}" wx:key="index" id="msg-{{index}}">
+      <view wx:if="{{item.time && item.role!=='error'}}" class="msg-time">{{item.time}}</view>
+
+      <view wx:if="{{item.role==='assistant'}}" class="assistant-wrap">
+        <view class="avatar"><pm-icon name="leaf" tone="green" size="36"/></view>
+        <view class="assistant-col">
+          <view class="bubble assistant">
+            <block wx:if="{{item.typing}}">
+              <view class="typing"><view class="dot"></view><view class="dot"></view><view class="dot"></view></view>
+            </block>
+            <block wx:else>{{item.text}}</block>
+          </view>
+          <block wx:if="{{!item.typing}}">
+            <view wx:if="{{item.sources && item.sources.length}}" class="source-row" data-i="{{index}}" bindtap="openSource">
+              <pm-icon name="book" tone="green" size="32"/>
+              <text class="source-label">知识来源 · 植物知识库</text>
+              <text wx:if="{{item.sources[0].score}}" class="source-score">相关度 {{item.sources[0].score}}%</text>
+              <pm-icon name="chevron-right" tone="gray" size="32"/>
+            </view>
+            <view wx:elif="{{item.source==='faq'}}" class="source-line">来源：常见养护问答库</view>
+            <view wx:elif="{{item.source==='qwen'}}" class="source-line">由 AI 助手生成，建议结合植物档案判断</view>
+          </block>
+        </view>
+      </view>
+
+      <view wx:elif="{{item.role==='user'}}" class="bubble user">
+        <image wx:if="{{item.image}}" class="msg-image" src="{{item.image}}" mode="aspectFill"/>
+        <text wx:else>{{item.text}}</text>
+      </view>
+
+      <view wx:else class="error-row">
+        <text class="error-text">发送失败</text>
+        <view class="error-retry" data-q="{{item.retry}}" bindtap="retrySend">重试</view>
+      </view>
+    </view>
+
+    <view wx:if="{{messages.length<=1 && !sending}}" class="quick-chips">
+      <view class="chip" wx:for="{{['叶子发黄怎么办','这周怎么浇水','阳台适合什么花','帮我看看照片']}}" wx:key="*this" data-q="{{item}}" bindtap="quickAsk">{{item}}</view>
     </view>
   </scroll-view>
+
   <view class="input-bar">
+    <view class="camera-btn" bindtap="choosePhoto"><pm-icon name="camera" tone="green" size="40"/></view>
     <input class="input" placeholder="问问养护问题，比如叶子黄了怎么办" value="{{input}}" bindinput="onInput" confirm-type="send" bindconfirm="send"/>
-    <button class="send-btn" loading="{{sending}}" bindtap="send">发送</button>
+    <view class="send-btn {{!input ? 'disabled' : ''}}" bindtap="send"><pm-icon name="send" tone="white" size="40"/></view>
   </view>
+
+  <!-- 历史会话抽屉 -->
   <view wx:if="{{historyVisible}}" class="history-mask" bindtap="toggleHistory"></view>
   <view class="history-panel {{historyVisible?'show':''}}">
-    <view class="history-top"><text>历史聊天</text><view class="new-chat" bindtap="newConversation">＋ 新对话</view></view>
-    <view wx:if="{{!conversations.length}}" class="history-empty">暂无历史聊天</view>
-    <view class="conversation" wx:for="{{conversations}}" wx:key="id" data-id="{{item.id}}" bindtap="openConversation">
-      <view class="conversation-title">{{item.title}}</view>
-      <text class="conversation-delete" data-id="{{item.id}}" catchtap="deleteConversation">删除</text>
+    <view class="history-top"><text>历史会话</text></view>
+    <view class="new-chat" bindtap="newConversation">＋ 新对话</view>
+    <block wx:if="{{!conversations.length}}">
+      <pm-state type="empty" title="还没有对话" desc="问问养护问题，开始第一段对话吧"/>
+    </block>
+    <block wx:else>
+      <view class="conversation" wx:for="{{conversations}}" wx:key="id" data-id="{{item.id}}" bindtap="openConversation">
+        <view class="conversation-info">
+          <view class="conversation-title">{{item.title}}</view>
+          <view class="conversation-time">{{item.time_label}}</view>
+        </view>
+        <view class="conversation-delete" data-id="{{item.id}}" catchtap="deleteConversation"><pm-icon name="trash" tone="gray" size="36"/></view>
+      </view>
+    </block>
+  </view>
+
+  <!-- 来源卡 -->
+  <view wx:if="{{sourceSheetVisible}}" class="source-mask" bindtap="closeSource">
+    <view class="source-sheet" catchtap="noop">
+      <view class="source-handle"></view>
+      <view class="source-title">参考知识</view>
+      <scroll-view scroll-y class="source-list">
+        <view class="source-item" wx:for="{{sourceList}}" wx:key="index">
+          <view class="source-item-title">{{item.title}}</view>
+          <view class="source-item-snippet">{{item.snippet}}</view>
+        </view>
+      </scroll-view>
+      <view class="source-footer">《PlantMate 植物知识库》</view>
     </view>
   </view>
 </view>

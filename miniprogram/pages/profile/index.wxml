@@ -1,17 +1,63 @@
 <view class="page">
-  <view class="profile-head" bindtap="goEdit">
-    <image wx:if="{{avatarDisplay}}" class="avatar-img" src="{{avatarDisplay}}" mode="aspectFill"/>
-    <view wx:else class="avatar">🌿</view>
-    <view class="grow">
-      <view class="title">{{user.nickname||'微信用户'}}</view>
-      <view class="subtitle">今天也要认真生活，认真养花</view>
+  <block wx:if="{{status==='loading'}}">
+    <view class="head-sk sk-bg"></view>
+    <view class="sk sk-bg"></view>
+    <view class="sk sk-bg"></view>
+  </block>
+
+  <block wx:elif="{{status==='error'}}">
+    <pm-state type="error" actionText="重试" bind:action="retry"/>
+  </block>
+
+  <block wx:else>
+    <view class="profile-head" bindtap="goEdit">
+      <view class="avatar-wrap">
+        <image wx:if="{{avatarDisplay}}" class="avatar-img" src="{{avatarDisplay}}" mode="aspectFill"/>
+        <view wx:else class="avatar-ph"><pm-icon name="leaf" tone="green" size="64"/></view>
+        <view class="camera-badge"><pm-icon name="camera" tone="white" size="20"/></view>
+      </view>
+      <view class="head-info">
+        <view class="nickname">{{user.nickname || '微信用户'}}</view>
+        <view class="slogan">今天也要认真生活，认真养花</view>
+      </view>
     </view>
-    <view class="edit-arrow">✎</view>
-  </view>
-  <view class="section-title">我的服务</view>
-  <view class="card menu" bindtap="goEdit"><view class="menu-icon green">✎</view><view class="grow"><view class="menu-title">编辑个人资料</view><view class="muted">修改头像和昵称</view></view><view>›</view></view>
-  <view class="card menu" bindtap="quiz"><view class="menu-icon purple">✨</view><view class="grow"><view class="menu-title">重新进行植物测评</view><view class="muted">更新答案后将生成新的 {{recommendationCount}} 种推荐</view></view><view>›</view></view>
-  <view class="card menu" bindtap="goEnvironment"><view class="menu-icon yellow">🏡</view><view class="grow"><view class="menu-title">养护环境</view><view class="muted">管理空间、光照和宠物信息</view></view><view>›</view></view>
-  <view class="card menu" bindtap="goReminderSettings"><view class="menu-icon blue">🔔</view><view class="grow"><view class="menu-title">提醒设置</view><view class="muted">浇水、施肥与养护通知</view></view><view>›</view></view>
-  <button class="logout" bindtap="clear">退出当前微信账号</button>
+
+    <view class="stats-card">
+      <view class="stat"><view class="stat-num">{{plantCount}}</view><view class="stat-label">我的植物</view></view>
+      <view class="stat"><view class="stat-num">{{careDays}}</view><view class="stat-label">已陪伴天数</view></view>
+      <view class="stat"><view class="stat-num">{{wishCount}}</view><view class="stat-label">心愿单</view></view>
+    </view>
+
+    <view class="grid">
+      <view class="grid-item" bindtap="goCarePlan"><view class="grid-icon"><pm-icon name="calendar" tone="green" size="48"/></view><view class="grid-text">养护日历</view></view>
+      <view class="grid-item" bindtap="goRecommend"><view class="grid-icon"><pm-icon name="star" tone="green" size="48"/></view><view class="grid-text">心愿单</view></view>
+      <view class="grid-item" bindtap="goReminderSettings"><view class="grid-icon"><pm-icon name="bell" tone="green" size="48"/></view><view class="grid-text">提醒设置</view></view>
+      <view class="grid-item" bindtap="goEnvironment"><view class="grid-icon"><pm-icon name="home" tone="green" size="48"/></view><view class="grid-text">环境画像</view></view>
+    </view>
+
+    <view class="service-card">
+      <view class="service-row" bindtap="quiz">
+        <view class="service-icon"><pm-icon name="sparkle" tone="green" size="44"/></view>
+        <view class="service-info"><view class="service-title">重新测评</view><view class="service-desc">更新你的专属推荐</view></view>
+        <pm-icon name="chevron-right" tone="gray" size="32"/>
+      </view>
+      <view class="service-row" bindtap="goEdit">
+        <view class="service-icon"><pm-icon name="edit" tone="green" size="44"/></view>
+        <view class="service-info"><view class="service-title">编辑资料</view><view class="service-desc">修改头像和昵称</view></view>
+        <pm-icon name="chevron-right" tone="gray" size="32"/>
+      </view>
+      <view class="service-row" bindtap="help">
+        <view class="service-icon"><pm-icon name="chat" tone="green" size="44"/></view>
+        <view class="service-info"><view class="service-title">帮助与反馈</view><view class="service-desc">查看使用帮助</view></view>
+        <pm-icon name="chevron-right" tone="gray" size="32"/>
+      </view>
+      <view class="service-row" bindtap="about">
+        <view class="service-icon"><pm-icon name="book" tone="green" size="44"/></view>
+        <view class="service-info"><view class="service-title">关于 PlantMate</view><view class="service-desc">版本与项目简介</view></view>
+        <pm-icon name="chevron-right" tone="gray" size="32"/>
+      </view>
+    </view>
+
+    <view class="logout" bindtap="clear">退出当前微信账号</view>
+  </block>
 </view>

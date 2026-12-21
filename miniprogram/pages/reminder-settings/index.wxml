@@ -1,13 +1,28 @@
 <view class="page">
-  <view wx:if="{{loading}}" class="loading">加载中…</view>
+  <block wx:if="{{status==='loading'}}">
+    <view class="sk sk-bg"></view>
+    <view class="sk sk-bg"></view>
+    <view class="sk sk-bg"></view>
+  </block>
+
+  <block wx:elif="{{status==='error'}}">
+    <pm-state type="error" actionText="重试" bind:action="retry"/>
+  </block>
+
+  <block wx:elif="{{!hasPlants}}">
+    <pm-state type="empty" title="还没有植物" desc="添加植物后可以单独设置每株的提醒频率" actionText="去添加植物" bind:action="goAdd"/>
+  </block>
+
   <block wx:else>
+    <view wx:if="{{savedTip}}" class="saved-tip">{{savedTip}}</view>
+
     <view class="card">
       <view class="row">
         <view class="row-info">
           <view class="row-title">养护提醒总开关</view>
           <view class="row-desc">开启后，任务到期会通过微信服务通知提醒你</view>
         </view>
-        <switch checked="{{enabled}}" bindchange="toggleEnabled" color="#38a871"/>
+        <switch checked="{{enabled}}" bindchange="toggleEnabled" color="#287856"/>
       </view>
     </view>
 
@@ -33,20 +48,19 @@
 
       <button class="subscribe-btn" bindtap="subscribe">{{subscribed?'重新授权提醒':'开启微信提醒授权'}}</button>
       <view class="row-desc center">{{subscribed?'已获得推送权限，随时可以在微信设置里关闭':'需要先授权，才能收到微信服务通知'}}</view>
-
-      <view class="section-title">按植物单独设置</view>
-      <view class="card plant-row" wx:for="{{plants}}" wx:key="id">
-        <view class="grow">
-          <view class="plant-name">{{item.nickname}}</view>
-          <view wx:if="{{item.reminder_enabled}}" class="plant-plan">
-            <view class="plan-line"><text class="plan-dot water"></text>浇水：{{item.watering_frequency}}</view>
-            <view wx:if="{{item.fertilizer_frequency}}" class="plan-line"><text class="plan-dot fertilizer"></text>施肥：{{item.fertilizer_frequency}}</view>
-          </view>
-          <view wx:else class="plant-plan-off">已关闭此植物的养护提醒</view>
-        </view>
-        <switch checked="{{item.reminder_enabled}}" data-id="{{item.id}}" bindchange="togglePlant" color="#38a871"/>
-      </view>
-      <view wx:if="{{!plants.length}}" class="card empty">还没有植物，添加之后可以在这里单独设置</view>
     </block>
+
+    <view class="section-title">按植物单独设置</view>
+    <view class="card plant-row" wx:for="{{plants}}" wx:key="id">
+      <view class="grow">
+        <view class="plant-name">{{item.nickname}}</view>
+        <view wx:if="{{item.reminder_enabled}}" class="plant-plan">
+          <view class="plan-line"><text class="plan-dot water"></text>浇水：{{item.watering_frequency}}</view>
+          <view wx:if="{{item.fertilizer_frequency}}" class="plan-line"><text class="plan-dot fertilizer"></text>施肥：{{item.fertilizer_frequency}}</view>
+        </view>
+        <view wx:else class="plant-plan-off">已关闭此植物的养护提醒</view>
+      </view>
+      <switch checked="{{item.reminder_enabled}}" data-id="{{item.id}}" bindchange="togglePlant" color="#287856"/>
+    </view>
   </block>
 </view>

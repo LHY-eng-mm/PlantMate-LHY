@@ -1,27 +1,39 @@
-.page{min-height:100vh;padding:24rpx 24rpx 60rpx}
-.loading{text-align:center;padding-top:220rpx;color:#47785f}
-.card{background:#fff;border-radius:24rpx;padding:24rpx;margin-bottom:20rpx;box-shadow:var(--pm-shadow-card)}
-.card.empty{text-align:center;color:#5E7066;font-size:24rpx}
+.page{min-height:100vh;padding:24rpx 24rpx 60rpx;box-sizing:border-box;background:var(--pm-bg)}
+
+/* 骨架屏 */
+.sk-bg{background:#EDF3EF;border-radius:24rpx;animation:sk-pulse 1.2s ease-in-out infinite}
+@keyframes sk-pulse{0%{background:#EDF3EF}50%{background:#F7FBF8}100%{background:#EDF3EF}}
+.sk{height:112rpx;margin-bottom:16rpx}
+
+/* 保存提示 */
+.saved-tip{display:flex;align-items:center;justify-content:center;height:64rpx;margin-bottom:16rpx;background:var(--pm-primary-soft);color:#1B5E40;border-radius:var(--pm-radius-s);font-size:26rpx}
+
+.card{background:#fff;border-radius:var(--pm-radius-m);padding:28rpx;margin-bottom:20rpx;box-shadow:var(--pm-shadow-card)}
 .row{display:flex;align-items:center;justify-content:space-between}
-.row-info{flex:1}
-.row-title{font-size:27rpx;font-weight:800;color:#194b34;margin-bottom:6rpx}
-.row-desc{font-size:24rpx;color:#5E7066;line-height:1.5}
+.row-info{flex:1;min-width:0;margin-right:16rpx}
+.row-title{font-size:30rpx;font-weight:700;color:var(--pm-text);margin-bottom:6rpx}
+.row-desc{font-size:24rpx;color:var(--pm-text-3);line-height:1.5}
 .row-desc.center{text-align:center;margin-top:12rpx;margin-bottom:20rpx}
+
 .time-row{display:flex;align-items:center;gap:16rpx;margin:16rpx 0 10rpx}
-.time-box{background:#f4f8f5;border-radius:16rpx;padding:16rpx 28rpx;font-size:28rpx;font-weight:700;color:#194b34}
-.dash{color:#5E7066}
+.time-box{background:#F4F8F5;border-radius:var(--pm-radius-s);height:88rpx;display:flex;align-items:center;box-sizing:border-box;padding:0 28rpx;font-size:32rpx;font-weight:700;color:var(--pm-title)}
+.dash{color:var(--pm-text-3)}
+
 .options{display:flex;gap:12rpx;margin-top:16rpx}
-.opt{flex:1;text-align:center;padding:16rpx 0;border-radius:16rpx;background:#f4f8f5;color:#5c6d64;font-size:24rpx;border:2rpx solid transparent}
-.opt.active{background:#eaf7cf;color:#2f7d58;border-color:#38a871;font-weight:700}
-.subscribe-btn{background:linear-gradient(135deg,#38a871,#24704f)!important;color:#fff!important;border-radius:999rpx;font-weight:800;margin-top:8rpx}
-.section-title{font-size:30rpx;font-weight:900;margin:28rpx 0 16rpx;color:#194b34}
-.plant-row{display:flex;align-items:flex-start;justify-content:space-between;padding:22rpx 24rpx}
+.opt{flex:1;min-height:88rpx;display:flex;align-items:center;justify-content:center;padding:0 8rpx;border-radius:20rpx;background:#FFFFFF;border:2rpx solid #E3ECE6;color:var(--pm-text-2);font-size:28rpx;box-sizing:border-box}
+.opt.active{background:#EAF6EF;border-color:#287856;color:#1B5E40;font-weight:700}
+
+.subscribe-btn{background:var(--pm-grad)!important;color:#fff!important;border-radius:var(--pm-radius-pill);font-weight:800;margin-top:8rpx}
+
+.section-title{font-size:30rpx;font-weight:900;margin:28rpx 0 16rpx;color:var(--pm-title)}
+
+.plant-row{display:flex;align-items:flex-start;justify-content:space-between;padding:22rpx 28rpx;min-height:96rpx;box-sizing:border-box}
 .plant-row .grow{min-width:0;flex:1;margin-right:18rpx}
 .plant-row switch{flex-shrink:0;margin-top:4rpx}
-.plant-name{font-size:27rpx;font-weight:700;color:#33473d}
-.plant-plan{margin-top:12rpx;padding:12rpx 14rpx;border-radius:16rpx;background:#f4f8f5}
-.plan-line{display:flex;align-items:center;font-size:24rpx;line-height:1.7;color:#688075}
+.plant-name{font-size:28rpx;font-weight:700;color:var(--pm-text)}
+.plant-plan{margin-top:12rpx;padding:12rpx 14rpx;border-radius:var(--pm-radius-s);background:#F4F8F5}
+.plan-line{display:flex;align-items:center;font-size:24rpx;line-height:1.7;color:var(--pm-text-2)}
 .plan-dot{width:10rpx;height:10rpx;margin-right:10rpx;border-radius:50%;flex-shrink:0}
-.plan-dot.water{background:#4bb6e8}
-.plan-dot.fertilizer{background:#f3ae43}
-.plant-plan-off{margin-top:8rpx;font-size:24rpx;color:#5E7066}
+.plan-dot.water{background:#4BB6E8}
+.plan-dot.fertilizer{background:#F3AE43}
+.plant-plan-off{margin-top:8rpx;font-size:24rpx;color:var(--pm-text-3)}
