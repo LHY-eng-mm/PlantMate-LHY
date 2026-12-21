@@ -1,0 +1,37 @@
+<view wx:if="{{show}}" class="sheet-mask" bindtap="close">
+  <view class="sheet-panel" catchtap="noop">
+    <view class="sheet-handle"></view>
+    <view class="sheet-title">{{mode === 'edit' ? '编辑植物档案' : '给它安个家'}}</view>
+    <view class="sheet-sub">{{mode === 'edit' ? speciesName : speciesName + ' · 已为你准备好养护计划'}}</view>
+
+    <view class="field" wx:if="{{mode !== 'edit'}}">
+      <view class="field-label">照片（可选）</view>
+      <view class="photo-wrap">
+        <view class="photo-picker" bindtap="choosePhoto">
+          <image wx:if="{{photoPath}}" class="photo-preview" src="{{photoPath}}" mode="aspectFill"/>
+          <view wx:else class="photo-placeholder">
+            <pm-icon name="camera" tone="green" size="56"/>
+            <text class="photo-hint">添加照片</text>
+          </view>
+        </view>
+        <view wx:if="{{photoPath}}" class="photo-close" catchtap="removePhoto">
+          <pm-icon name="close" tone="white" size="24"/>
+        </view>
+      </view>
+    </view>
+
+    <view class="field">
+      <view class="field-label">昵称</view>
+      <input class="field-input" value="{{nickname}}" placeholder="给它起个名字" bindinput="onNickname" maxlength="20"/>
+    </view>
+
+    <view class="field">
+      <view class="field-label">摆放位置</view>
+      <input class="field-input" value="{{location}}" placeholder="例如：南向阳台 · 客厅窗台" bindinput="onLocation" maxlength="80"/>
+    </view>
+
+    <view wx:if="{{errorText}}" class="field-error">{{errorText}}</view>
+
+    <button class="submit-btn" loading="{{submitting}}" bindtap="submit">{{mode === 'edit' ? '保存' : '完成建档'}}</button>
+  </view>
+</view>

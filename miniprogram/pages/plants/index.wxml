@@ -1,26 +1,47 @@
 <view class="page">
-  <view class="title">我的植物 🌿</view>
-  <view class="subtitle">记录每一盆植物的成长与养护</view>
-  <view class="card plant-item-lg" wx:for="{{plants}}" wx:key="id">
-    <image class="plant-photo-lg" src="{{item.photo}}" mode="aspectFill" data-id="{{item.id}}" bindtap="changePhoto"/>
-    <view class="plant-body">
-      <view class="plant-name-lg">{{item.nickname}}</view>
-      <view class="muted">{{item.species_name}} · {{item.location_name}}</view>
-      <view class="muted small">已养护 {{item.care_days}} 天 · 添加于 {{item.created_date}}</view>
-      <view class="plant-actions">
-        <view class="plan-btn" data-id="{{item.id}}" data-name="{{item.nickname}}" bindtap="viewPlan">查看养护计划</view>
-        <view class="remove-btn" data-id="{{item.id}}" data-name="{{item.nickname}}" bindtap="remove">移除</view>
-        <view class="personal-btn {{item.personalized_care?'active':''}}" data-id="{{item.id}}" data-name="{{item.nickname}}" data-enabled="{{item.personalized_care}}" bindtap="personalCare">{{item.personalized_care?'取消个性化养护':'个性化养护'}}</view>
+  <view class="assistant-card" bindtap="goAssistant">
+    <pm-icon name="chat" tone="green" size="40"/>
+    <view class="assistant-text">叶子黄了？问问养护助手</view>
+    <pm-icon name="chevron-right" tone="gray" size="32"/>
+  </view>
+
+  <block wx:if="{{status==='loading'}}">
+    <view class="sk-card sk-bg"></view>
+    <view class="sk-card sk-bg"></view>
+  </block>
+
+  <block wx:elif="{{status==='error'}}">
+    <pm-state type="error" actionText="重试" bind:action="load"/>
+  </block>
+
+  <block wx:elif="{{!plants.length}}">
+    <pm-state type="empty" title="还没有植物档案" desc="添加一盆，开始记录它的成长" actionText="添加第一盆植物" secondaryText="去做适配测评" bind:action="goAdd" bind:secondary="goQuiz"/>
+  </block>
+
+  <block wx:else>
+    <view class="plant-card" wx:for="{{plants}}" wx:key="id">
+      <view class="photo-wrap" data-id="{{item.id}}" bindtap="onPhotoTap">
+        <image class="plant-photo" src="{{item.photo}}" mode="aspectFill"/>
+        <view class="camera-badge"><pm-icon name="camera" tone="white" size="24"/></view>
+        <view wx:if="{{item.uploading}}" class="photo-loading"><view class="spinner-mini"></view></view>
+      </view>
+      <view class="plant-body">
+        <view class="plant-name">{{item.nickname}}</view>
+        <view class="plant-sub">{{item.species_name}} · {{item.location_name}}</view>
+        <view class="chips">
+          <view class="chip">已陪伴 {{item.care_days}} 天</view>
+          <view wx:if="{{item.personalized_care}}" class="chip">个性化养护</view>
+        </view>
+        <view class="plant-actions">
+          <view class="plan-btn" data-id="{{item.id}}" data-name="{{item.nickname}}" bindtap="viewPlan">养护计划</view>
+          <view class="more-btn" data-id="{{item.id}}" data-name="{{item.nickname}}" bindtap="onMore"><pm-icon name="more" tone="gray" size="40"/></view>
+        </view>
       </view>
     </view>
-  </view>
-  <view wx:if="{{!plants.length}}" class="card empty">
-    <view class="empty-icon">🌱</view>
-    <view>还没有植物档案</view>
-    <view class="muted">可从推荐页选择植物，或点击右下角"＋"手动添加</view>
-  </view>
-  <view class="fab-group">
-    <view class="fab add" bindtap="goAdd"><text class="fab-icon">＋</text><text class="fab-label">添加</text></view>
-    <view class="fab ai" bindtap="goAssistant"><text class="fab-icon">🤖</text><text class="fab-label">助手</text></view>
-  </view>
+  </block>
+
+  <view class="bottom-space"></view>
+  <view class="fab" bindtap="goAdd"><pm-icon name="plus" tone="white" size="56"/></view>
+
+  <pm-plant-sheet show="{{editShow}}" mode="edit" plantId="{{editPlantId}}" speciesName="{{editSpeciesName}}" initialNickname="{{editInitialNickname}}" initialLocation="{{editInitialLocation}}" bind:close="onEditClose" bind:submitted="onEditSubmitted"/>
 </view>

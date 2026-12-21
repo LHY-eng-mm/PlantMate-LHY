@@ -1,11 +1,68 @@
-<view wx:if="{{loading}}" class="loading">🌿 正在加载植物资料…</view>
-<view wx:elif="{{card}}" class="detail-page theme-{{card.theme_code}}">
-  <view class="cover"><image src="{{image}}" mode="aspectFill"/><view class="cover-badge">{{card.badge}}</view></view>
-  <view class="detail-card"><view class="name">{{card.plant.common_name}}</view><view class="latin">{{card.plant.scientific_name}}</view><view class="subtitle">{{card.subtitle}}</view><view class="intro">{{card.intro}}</view><view class="facts"><view>☀️ {{card.plant.light_level}}</view><view>💧 {{card.plant.water_interval_min_days}}–{{card.plant.water_interval_max_days}} 天</view><view>🌡️ {{card.plant.temperature_min}}–{{card.plant.temperature_max}}℃</view></view></view>
-  <view class="detail-card"><view class="section-title">日常养护指南</view><view class="care"><text>☀️ 光照</text><view>{{card.care_details.light}}</view></view><view class="care"><text>💧 浇水</text><view>{{card.care_details.water}}</view></view><view class="care"><text>🌡️ 温度</text><view>{{card.care_details.temperature}}</view></view><view class="care"><text>🧴 施肥</text><view>{{card.care_details.fertilizer}}</view></view><view class="care"><text>✂️ 修剪</text><view>{{card.care_details.pruning}}</view></view><view class="tip">💡 {{card.care_details.tip}}</view></view>
-  <view class="bottom-space"></view>
-  <view class="bottom-action">
-    <button class="toggle {{saved?'remove':''}}" loading="{{changing}}" bindtap="toggleSaved">{{saved?'取消导入推荐':'一键导入到首页'}}</button>
-    <button class="own-btn {{owned?'owned':''}}" disabled="{{owned}}" loading="{{adding}}" bindtap="addToMyPlants">{{owned?'已添加到我的植物':'添加到我的植物'}}</button>
-  </view>
+<view class="detail-page">
+  <block wx:if="{{status==='loading'}}">
+    <view class="cover-skeleton sk-bg"></view>
+    <view class="sk-card sk-bg"></view>
+    <view class="sk-card sk-bg"></view>
+  </block>
+
+  <block wx:elif="{{status==='error'}}">
+    <pm-state type="error" actionText="重试" bind:action="retry"/>
+  </block>
+
+  <block wx:else>
+    <view class="cover">
+      <image src="{{image}}" mode="aspectFill"/>
+      <view class="cover-mask"></view>
+      <view class="cover-name">{{card.plant.common_name}}</view>
+    </view>
+
+    <view class="detail-card">
+      <view class="latin">{{card.plant.scientific_name}}</view>
+      <view class="subtitle">{{card.subtitle}}</view>
+      <view class="key-bar">
+        <view class="key-item" wx:if="{{lightLabel}}">
+          <view class="key-value">{{lightLabel}}</view>
+          <view class="key-label">光照</view>
+        </view>
+        <view class="key-item">
+          <view class="key-value">{{card.plant.water_interval_min_days}}–{{card.plant.water_interval_max_days}}天</view>
+          <view class="key-label">浇水间隔</view>
+        </view>
+        <view class="key-item">
+          <view class="key-value">{{card.plant.temperature_min}}–{{card.plant.temperature_max}}℃</view>
+          <view class="key-label">适温</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="detail-card">
+      <view class="section-title">为什么适合你</view>
+      <view class="reason" wx:for="{{card.reasons}}" wx:for-item="r" wx:key="*this">
+        <pm-icon name="check" tone="green" size="32"/><text class="reason-text">{{r}}</text>
+      </view>
+    </view>
+
+    <view class="detail-card">
+      <view class="section-title">日常养护指南</view>
+      <view class="care"><view class="care-icon"><pm-icon name="sun" tone="green" size="32"/></view><view class="care-body"><view class="care-title">光照</view><view class="care-text">{{card.care_details.light}}</view></view></view>
+      <view class="care"><view class="care-icon"><pm-icon name="drop" tone="green" size="32"/></view><view class="care-body"><view class="care-title">浇水</view><view class="care-text">{{card.care_details.water}}</view></view></view>
+      <view class="care"><view class="care-icon"><pm-icon name="thermometer" tone="green" size="32"/></view><view class="care-body"><view class="care-title">温度</view><view class="care-text">{{card.care_details.temperature}}</view></view></view>
+      <view class="care"><view class="care-icon"><pm-icon name="flask" tone="green" size="32"/></view><view class="care-body"><view class="care-title">施肥</view><view class="care-text">{{card.care_details.fertilizer}}</view></view></view>
+      <view class="care"><view class="care-icon"><pm-icon name="scissors" tone="green" size="32"/></view><view class="care-body"><view class="care-title">修剪</view><view class="care-text">{{card.care_details.pruning}}</view></view></view>
+      <view class="tip"><text>养护小贴士：</text>{{card.care_details.tip}}</view>
+    </view>
+
+    <view class="source-row"><pm-icon name="book" tone="green" size="32"/><text>知识来源：PlantMate 植物知识库</text></view>
+
+    <view class="bottom-space"></view>
+    <pm-bottom-bar>
+      <view wx:if="{{owned}}" class="plan-link" bindtap="goPlan">查看养护计划 ›</view>
+      <view class="bar-btns">
+        <button class="main-btn" bindtap="onMainBtn">{{owned ? '已加入养护' : '开始养护'}}</button>
+        <button class="sec-btn {{saved ? 'saved' : ''}}" loading="{{changing}}" bindtap="toggleSaved">{{saved ? '♥ 已收藏' : '♡ 心愿单'}}</button>
+      </view>
+    </pm-bottom-bar>
+  </block>
+
+  <pm-plant-sheet show="{{sheetShow}}" mode="create" speciesId="{{sheetSpeciesId}}" speciesName="{{sheetSpeciesName}}" initialNickname="{{sheetInitialNickname}}" bind:close="onSheetClose" bind:submitted="onSheetSubmitted"/>
 </view>

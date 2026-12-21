@@ -87,6 +87,11 @@ class UserPlantCreate(BaseModel):
     acquired_on: date | None = None
 
 
+class UserPlantUpdateIn(BaseModel):
+    nickname: str | None = Field(default=None, min_length=1, max_length=80)
+    location_name: str | None = Field(default=None, min_length=1, max_length=80)
+
+
 class UserPlantOut(BaseModel):
     id: int
     species_id: int | None

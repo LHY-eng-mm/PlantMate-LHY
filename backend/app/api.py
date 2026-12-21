@@ -14,7 +14,7 @@ from .models import (AIConversation, AIConversationMessage, AdminUser, CareTask,
 from .schemas import (AdminLoginIn, AskAIIn, AskAIOut, DevLoginIn, EnvironmentProfileOut, NotificationSettingIn,
                       NotificationSettingOut, PlantOut, PlantReminderIn, QuestionnaireIn, RecommendationCard,
                       RecommendationStatusOut, SubscribeAckIn, TaskGroupOut, TaskItem, TaskOut, TaskPostponeIn,
-                      TaskSkipIn, TokenOut, UserOut, UserPlantCreate, UserPlantOut, UserUpdateIn, WechatLoginIn,
+                      TaskSkipIn, TokenOut, UserOut, UserPlantCreate, UserPlantOut, UserPlantUpdateIn, UserUpdateIn, WechatLoginIn,
                       PersonalizedCarePlanIn, PersonalizedCarePlanOut, AIConversationOut, AIConversationMessageOut, PlantAdminIn, PlantAdminOut)
 
 router = APIRouter(prefix="/api/v1")
@@ -347,6 +347,16 @@ def remove_user_plant(plant_id: int, user: User = Depends(current_user), db: Ses
     db.execute(delete(CareTask).where(CareTask.user_plant_id == plant_id, CareTask.status.in_(("pending", "postponed"))))
     db.commit()
     return Response(status_code=204)
+
+
+@router.put("/me/plants/{plant_id}", response_model=UserPlantOut)
+def update_user_plant(plant_id: int, data: UserPlantUpdateIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    plant = db.scalar(select(UserPlant).where(UserPlant.id == plant_id, UserPlant.user_id == user.id))
+    if not plant: raise HTTPException(404, "植物不存在")
+    if data.nickname is not None: plant.nickname = data.nickname
+    if data.location_name is not None: plant.location_name = data.location_name
+    db.commit(); db.refresh(plant)
+    return _build_user_plant_out(db, plant)
 
 
 @router.get("/me/tasks", response_model=list[TaskGroupOut])

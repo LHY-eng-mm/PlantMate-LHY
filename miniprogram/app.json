@@ -19,7 +19,8 @@
     "pm-state": "/components/pm-state/index",
     "pm-skeleton": "/components/pm-skeleton/index",
     "pm-icon": "/components/pm-icon/index",
-    "pm-bottom-bar": "/components/pm-bottom-bar/index"
+    "pm-bottom-bar": "/components/pm-bottom-bar/index",
+    "pm-plant-sheet": "/components/pm-plant-sheet/index"
   },
   "window": {
     "navigationBarTitleText": "PlantMate",

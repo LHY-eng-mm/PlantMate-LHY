@@ -1,59 +1,140 @@
 import { ensureLogin, errorMessage, imageFor, request } from '../../utils/api';
 
+const DIFFICULTY: Record<string, { label: string; cls: string }> = {
+  easy: { label: '易', cls: 'easy' },
+  medium: { label: '中', cls: 'medium' },
+  hard: { label: '难', cls: 'hard' },
+};
+
+const LIGHT_LABEL: Record<string, string> = {
+  low_to_bright_indirect: '耐阴', low_to_medium_indirect: '半阴',
+  medium_indirect: '散射光', medium_to_bright_indirect: '明亮散射',
+  bright_indirect: '明亮散射', bright_indirect_to_sun: '明亮+直射',
+  bright_light: '明亮光照', bright_light_to_sun: '全日照',
+};
+
 Page({
-  data:{cards:[] as any[],current:0,loading:true,changingId:0,adding:false},
-  async onShow(){
-    try{
+  data: {
+    status: 'loading' as 'loading' | 'error' | 'done',
+    cards: [] as any[],
+    current: 0,
+    changingId: 0,
+    adding: false,
+    sheetShow: false,
+    sheetSpeciesId: 0,
+    sheetSpeciesName: '',
+    sheetInitialNickname: '',
+  },
+
+  onShow() { this.load(); },
+
+  async load() {
+    this.setData({ status: 'loading' });
+    try {
       await ensureLogin();
-      const [cards, myPlants] = await Promise.all([
+      const [rawCards, myPlants] = await Promise.all([
         request<any[]>('/me/recommendations'),
-        request<any[]>('/me/plants').catch(()=>[]),
+        request<any[]>('/me/plants').catch(() => []),
       ]);
-      const ownedIds = new Set(myPlants.map((p:any)=>p.species_id));
-      this.setData({cards:cards.map(card=>({...card,image:imageFor(card.image_key),owned:ownedIds.has(card.plant.id)}))});
-    }catch(error){wx.showToast({title:errorMessage(error,'加载推荐失败'),icon:'none'});}
-    finally{this.setData({loading:false});}
+      const ownedIds = new Set(myPlants.map((p: any) => p.species_id));
+      const cards = rawCards.map((card: any) => {
+        const diff = DIFFICULTY[card.plant.difficulty] || { label: card.plant.difficulty, cls: 'easy' };
+        const reasons = card.reasons || [];
+        return {
+          ...card,
+          id: card.plant.id,
+          image: imageFor(card.image_key),
+          owned: ownedIds.has(card.plant.id),
+          difficultyLabel: diff.label,
+          difficultyCls: diff.cls,
+          lightLabel: LIGHT_LABEL[card.plant.light_level] || '',
+          reasonsTop: reasons.slice(0, 3),
+          hasMoreReasons: reasons.length > 3,
+          reasonsOpen: false,
+          careOpen: false,
+        };
+      });
+      this.setData({ cards, status: 'done' });
+    } catch (error) {
+      this.setData({ status: 'error' });
+    }
   },
-  change(e:any){this.setData({current:e.detail.current});},
-  quiz(){wx.navigateTo({url:'/pages/questionnaire/index'});},
-  openDetail(e:any){
-    const card=this.data.cards.find((item:any)=>item.plant.id===e.currentTarget.dataset.id);
-    wx.navigateTo({url:`/pages/plant-detail/index?id=${card.plant.id}&saved=${card.saved?1:0}`});
-  },
-  async toggleSaved(e:any){
-    const id=Number(e.currentTarget.dataset.id);
-    if(this.data.changingId)return;
-    const current=this.data.cards.find((item:any)=>item.plant.id===id);
-    this.setData({changingId:id});
-    try{
-      await request(`/me/recommendations/${id}/save`,current.saved?'DELETE':'POST');
-      this.setData({cards:this.data.cards.map((item:any)=>item.plant.id===id?{...item,saved:!item.saved}:item)});
-      wx.showToast({title:current.saved?'已取消导入':'已导入首页',icon:'success'});
-    }catch(error){wx.showToast({title:errorMessage(error,'操作失败'),icon:'none'});}
-    finally{this.setData({changingId:0});}
-  },
-  addToMyPlants(){
-    const card = this.data.cards[this.data.current];
-    if(!card || card.owned || this.data.adding) return;
-    wx.showModal({
-      title:'确认添加',
-      content:'确定你已经拥有这盆植物了吗？添加后会自动为你生成养护计划。',
-      confirmText:'确定拥有',
-      success: async (r) => {
-        if(!r.confirm) return;
-        this.setData({adding:true});
-        try{
-          await request('/me/plants','POST',{
-            species_id: card.plant.id, nickname: card.plant.common_name, location_name:'未命名位置',
-          });
-          this.setData({ cards: this.data.cards.map((item:any)=>item.plant.id===card.plant.id?{...item,owned:true}:item) });
-          wx.showToast({title:'已添加到我的植物',icon:'success'});
-        }catch(error){
-          wx.showToast({title:errorMessage(error,'添加失败'),icon:'none'});
-        }finally{
-          this.setData({adding:false});
-        }
-      }
+
+  retry() { this.load(); },
+
+  startQuiz() { wx.navigateTo({ url: '/pages/questionnaire/index' }); },
+
+  change(e: any) { this.setData({ current: e.detail.current }); },
+
+  showMore() {
+    wx.showActionSheet({
+      itemList: ['重新测评', '查看环境画像'],
+      success: (res) => {
+        if (res.tapIndex === 0) wx.navigateTo({ url: '/pages/questionnaire/index' });
+        else if (res.tapIndex === 1) wx.navigateTo({ url: '/pages/environment/index' });
+      },
     });
-  }
+  },
+
+  openDetail(e: any) {
+    const card = this.data.cards.find((item: any) => item.plant.id === e.currentTarget.dataset.id);
+    if (!card) return;
+    wx.navigateTo({ url: `/pages/plant-detail/index?id=${card.plant.id}&saved=${card.saved ? 1 : 0}` });
+  },
+
+  toggleReasons(e: any) {
+    const id = Number(e.currentTarget.dataset.id);
+    this.setData({
+      cards: this.data.cards.map((c: any) => {
+        if (c.plant.id !== id) return c;
+        const open = !c.reasonsOpen;
+        return { ...c, reasonsOpen: open, reasonsTop: open ? c.reasons : c.reasons.slice(0, 3) };
+      }),
+    });
+  },
+
+  toggleCare(e: any) {
+    const id = Number(e.currentTarget.dataset.id);
+    this.setData({ cards: this.data.cards.map((c: any) => (c.plant.id === id ? { ...c, careOpen: !c.careOpen } : c)) });
+  },
+
+  async toggleSaved(e: any) {
+    const id = Number(e.currentTarget.dataset.id);
+    if (this.data.changingId) return;
+    const current = this.data.cards.find((item: any) => item.plant.id === id);
+    if (!current) return;
+    this.setData({ changingId: id });
+    try {
+      await request(`/me/recommendations/${id}/save`, current.saved ? 'DELETE' : 'POST');
+      this.setData({ cards: this.data.cards.map((item: any) => (item.plant.id === id ? { ...item, saved: !item.saved } : item)) });
+      wx.showToast({ title: current.saved ? '已取消收藏' : '已收藏', icon: 'success' });
+    } catch (error) {
+      wx.showToast({ title: errorMessage(error, '操作失败'), icon: 'none' });
+    } finally {
+      this.setData({ changingId: 0 });
+    }
+  },
+
+  onMainBtn() {
+    const card = this.data.cards[this.data.current];
+    if (!card) return;
+    if (card.owned) { wx.switchTab({ url: '/pages/plants/index' }); return; }
+    this.setData({
+      sheetShow: true,
+      sheetSpeciesId: card.plant.id,
+      sheetSpeciesName: card.plant.common_name,
+      sheetInitialNickname: card.plant.common_name,
+    });
+  },
+
+  onSheetClose() { this.setData({ sheetShow: false }); },
+
+  onSheetSubmitted(e: any) {
+    const plant = e.detail.plant;
+    const speciesId = Number((plant && plant.species_id) || this.data.sheetSpeciesId);
+    this.setData({
+      sheetShow: false,
+      cards: this.data.cards.map((c: any) => (c.plant.id === speciesId ? { ...c, owned: true } : c)),
+    });
+  },
 });
