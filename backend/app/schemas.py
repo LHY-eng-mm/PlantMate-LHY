@@ -201,10 +201,17 @@ class AskAIIn(BaseModel):
     conversation_id: int | None = None
 
 
+class AISourceOut(BaseModel):
+    title: str
+    snippet: str
+    score: int = Field(ge=0, le=100)
+
+
 class AskAIOut(BaseModel):
     answer: str
     source: str
     conversation_id: int
+    sources: list[AISourceOut] = []
 
 
 class AIConversationOut(BaseModel):
@@ -222,6 +229,7 @@ class AIConversationMessageOut(BaseModel):
     content: str
     source: str | None
     created_at: datetime
+    sources: list[AISourceOut] = []
 
 
 class NotificationSettingOut(BaseModel):

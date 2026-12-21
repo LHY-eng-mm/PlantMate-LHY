@@ -60,6 +60,8 @@
 .source-title{font-size:30rpx;font-weight:700;color:var(--pm-title);margin-bottom:16rpx}
 .source-list{flex:1;min-height:0}
 .source-item{margin-bottom:20rpx}
-.source-item-title{font-size:28rpx;font-weight:600;color:var(--pm-text);margin-bottom:6rpx}
+.source-item-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6rpx}
+.source-item-title{font-size:28rpx;font-weight:600;color:var(--pm-text)}
+.source-item-score{font-size:24rpx;color:#1B5E40;background:#EAF6EF;border-radius:999rpx;padding:0 12rpx;height:40rpx;display:flex;align-items:center;flex-shrink:0;margin-left:12rpx}
 .source-item-snippet{font-size:26rpx;color:var(--pm-text-2);line-height:1.6;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .source-footer{font-size:24rpx;color:var(--pm-text-3);text-align:center;margin-top:12rpx}

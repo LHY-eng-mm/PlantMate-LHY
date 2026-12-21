@@ -11,7 +11,7 @@ from .core.security import create_token, verify_password
 from .dependencies import current_admin, current_user
 from .models import (AIConversation, AIConversationMessage, AdminUser, CareTask, EnvironmentProfile, NotificationSetting, PersonalizedCarePlan, PlantRecommendationCard,
                      PlantSpecies, QuestionnaireOption, QuestionnaireQuestion, RecommendationAlgorithmConfig, RecommendationProfile, SavedRecommendation, User, UserPlant)
-from .schemas import (AdminLoginIn, AskAIIn, AskAIOut, DevLoginIn, EnvironmentProfileOut, NotificationSettingIn,
+from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, EnvironmentProfileOut, NotificationSettingIn,
                       NotificationSettingOut, PlantOut, PlantReminderIn, QuestionnaireIn, RecommendationCard,
                       RecommendationStatusOut, SubscribeAckIn, TaskGroupOut, TaskItem, TaskOut, TaskPostponeIn,
                       TaskSkipIn, TokenOut, UserOut, UserPlantCreate, UserPlantOut, UserPlantUpdateIn, UserUpdateIn, WechatLoginIn,
@@ -704,14 +704,53 @@ def update_environment(data: QuestionnaireIn, user: User = Depends(current_user)
     return db.scalar(select(EnvironmentProfile).where(EnvironmentProfile.user_id == user.id))
 
 
-_CARE_FAQ: list[tuple[tuple[str, ...], str]] = [
-    (("黄叶", "叶子黄"), "叶片发黄常见原因：浇水过多导致烂根、光照不足、缺肥或正常老叶代谢。建议先检查盆土是否长期潮湿，调整浇水频率，并挪到光照更好的位置观察 1-2 周。"),
-    (("烂根", "根腐"), "烂根多是长期积水导致。建议脱盆检查根系，剪除发黑发软的根，用干燥疏松的新土重新上盆，浇水前先摸土确认干燥。"),
-    (("虫", "蚧壳虫", "蚜虫", "红蜘蛛"), "常见虫害可用稀释后的中性肥皂水或专用杀虫剂喷洒叶片正反面，隔离受感染植株，避免闷养环境滋生虫害。"),
-    (("浇水", "多久浇水", "浇水频率"), "没有固定天数适合所有植物，最可靠的方法是手指插入土壤 2-3 厘米检查干湿，表层干透再浇透水，避免按固定日期浇水。"),
-    (("施肥",), "生长旺季（春夏）每 3-4 周施一次稀释的通用液肥，秋冬生长缓慢期减少或停止施肥，刚换盆或植株虚弱时先不施肥。"),
-    (("换盆",), "一般 1-2 年换一次盆，或发现根系从排水孔长出、盆土干得特别快时换盆；新盆比原盆大一号即可，避免过大导致积水。"),
+class _FAQEntry:
+    """养护常见问答条目：标题、命中关键词、标准答案、固定相关度分。"""
+    __slots__ = ("title", "keywords", "answer", "score")
+
+    def __init__(self, title: str, keywords: tuple[str, ...], answer: str, score: int):
+        self.title = title
+        self.keywords = keywords
+        self.answer = answer
+        self.score = score
+
+
+_CARE_FAQ: list[_FAQEntry] = [
+    _FAQEntry("黄叶原因", ("黄叶", "叶子黄", "发黄"), "叶片发黄常见原因：浇水过多导致烂根、光照不足、缺肥或正常老叶代谢。建议先检查盆土是否长期潮湿，调整浇水频率，并挪到光照更好的位置观察 1-2 周。", 92),
+    _FAQEntry("烂根处理", ("烂根", "根腐"), "烂根多是长期积水导致。建议脱盆检查根系，剪除发黑发软的根，用干燥疏松的新土重新上盆，浇水前先摸土确认干燥。", 90),
+    _FAQEntry("病虫害防治", ("虫", "蚧壳虫", "蚜虫", "红蜘蛛"), "常见虫害可用稀释后的中性肥皂水或专用杀虫剂喷洒叶片正反面，隔离受感染植株，避免闷养环境滋生虫害。", 88),
+    _FAQEntry("浇水频率", ("浇水", "多久浇水", "浇水频率", "怎么浇水"), "没有固定天数适合所有植物，最可靠的方法是手指插入土壤 2-3 厘米检查干湿，表层干透再浇透水，避免按固定日期浇水。", 95),
+    _FAQEntry("施肥时机", ("施肥",), "生长旺季（春夏）每 3-4 周施一次稀释的通用液肥，秋冬生长缓慢期减少或停止施肥，刚换盆或植株虚弱时先不施肥。", 87),
+    _FAQEntry("换盆时机", ("换盆",), "一般 1-2 年换一次盆，或发现根系从排水孔长出、盆土干得特别快时换盆；新盆比原盆大一号即可，避免过大导致积水。", 86),
 ]
+
+_FAQ_SNIPPET_LEN = 60
+
+
+def _faq_snippet(answer: str) -> str:
+    text = answer.strip()
+    if len(text) <= _FAQ_SNIPPET_LEN:
+        return text
+    return text[:_FAQ_SNIPPET_LEN] + "…"
+
+
+def _match_faq(question: str) -> list[tuple[_FAQEntry, int]]:
+    """返回按命中关键词数降序的 FAQ 命中列表（不含 0 命中项）。"""
+    matches: list[tuple[_FAQEntry, int]] = []
+    for entry in _CARE_FAQ:
+        hits = sum(1 for k in entry.keywords if k in question)
+        if hits > 0:
+            matches.append((entry, hits))
+    matches.sort(key=lambda item: item[1], reverse=True)
+    return matches
+
+
+def _faq_sources_for_answer(answer: str) -> list[AISourceOut]:
+    """按标准答案反查 FAQ，动态生成 sources（供历史消息使用）。"""
+    for entry in _CARE_FAQ:
+        if entry.answer == answer:
+            return [AISourceOut(title=entry.title, snippet=_faq_snippet(entry.answer), score=entry.score)]
+    return []
 
 
 def _ai_plant_context(db: Session, user_id: int) -> str:
@@ -773,21 +812,25 @@ def ask_ai_assistant(data: AskAIIn, user: User = Depends(current_user), db: Sess
         AIConversationMessage.conversation_id == conversation.id
     ).order_by(AIConversationMessage.created_at.desc(), AIConversationMessage.id.desc()).limit(10)).all())
     history.reverse()
-    try:
-        answer, source = _ask_qwen(question, _ai_plant_context(db, user.id), history), "qwen"
-    except HTTPException as error:
-        #if error.status_code == 503: raise
-        for keywords, answer in _CARE_FAQ:
-            if any(k in question for k in keywords):
-                source = "faq"; break
-        else: raise error
+    faq_matches = _match_faq(question)
+    if faq_matches:
+        answer = faq_matches[0][0].answer
+        source = "faq"
+        sources = [AISourceOut(title=e.title, snippet=_faq_snippet(e.answer), score=e.score) for e, _h in faq_matches[:3]]
+    else:
+        try:
+            answer = _ask_qwen(question, _ai_plant_context(db, user.id), history)
+            source = "qwen"
+            sources: list[AISourceOut] = []
+        except HTTPException as error:
+            raise error
     db.add_all([
         AIConversationMessage(conversation_id=conversation.id, role="user", content=question),
         AIConversationMessage(conversation_id=conversation.id, role="assistant", content=answer, source=source),
     ])
     conversation.updated_at = datetime.now()
     db.commit()
-    return AskAIOut(answer=answer, source=source, conversation_id=conversation.id)
+    return AskAIOut(answer=answer, source=source, conversation_id=conversation.id, sources=sources)
 
 
 @router.get("/me/ai/conversations", response_model=list[AIConversationOut])
@@ -799,7 +842,17 @@ def ai_conversations(user: User = Depends(current_user), db: Session = Depends(g
 def ai_conversation_messages(conversation_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     conversation = db.scalar(select(AIConversation).where(AIConversation.id == conversation_id, AIConversation.user_id == user.id))
     if not conversation: raise HTTPException(404, "会话不存在")
-    return list(db.scalars(select(AIConversationMessage).where(AIConversationMessage.conversation_id == conversation_id).order_by(AIConversationMessage.created_at, AIConversationMessage.id)).all())
+    rows = list(db.scalars(select(AIConversationMessage).where(AIConversationMessage.conversation_id == conversation_id).order_by(AIConversationMessage.created_at, AIConversationMessage.id)).all())
+    result: list[AIConversationMessageOut] = []
+    for m in rows:
+        sources: list[AISourceOut] = []
+        if m.role == "assistant" and m.source == "faq":
+            sources = _faq_sources_for_answer(m.content)
+        result.append(AIConversationMessageOut(
+            id=m.id, role=m.role, content=m.content, source=m.source,
+            created_at=m.created_at, sources=sources,
+        ))
+    return result
 
 
 @router.delete("/me/ai/conversations/{conversation_id}", status_code=204)
