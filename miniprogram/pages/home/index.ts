@@ -116,6 +116,10 @@ Page({
     this.refresh();
   },
 
+  onWeatherPostponed() {
+    this.refresh();
+  },
+
   mapData(saved: any[], taskGroups: any[]) {
     return {
       saved: saved.map((item: any) => ({ ...item, id: item.plant.id, image: imageFor(item.image_key) })),

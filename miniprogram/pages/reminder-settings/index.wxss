@@ -9,6 +9,8 @@
 .saved-tip{display:flex;align-items:center;justify-content:center;height:64rpx;margin-bottom:16rpx;background:var(--pm-primary-soft);color:#1B5E40;border-radius:var(--pm-radius-s);font-size:26rpx}
 
 .card{background:#fff;border-radius:var(--pm-radius-m);padding:28rpx;margin-bottom:20rpx;box-shadow:var(--pm-shadow-card)}
+.weather-card-title{font-size:30rpx;font-weight:700;color:var(--pm-text)}
+.weather-card-desc{font-size:26rpx;color:#5E7066;margin-top:6rpx;line-height:1.6}
 .row{display:flex;align-items:center;justify-content:space-between}
 .row-info{flex:1;min-width:0;margin-right:16rpx}
 .row-title{font-size:30rpx;font-weight:700;color:var(--pm-text);margin-bottom:6rpx}

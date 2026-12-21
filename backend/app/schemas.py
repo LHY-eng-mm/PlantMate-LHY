@@ -153,6 +153,39 @@ class TaskSkipIn(BaseModel):
     reason: str | None = Field(default=None, max_length=255)
 
 
+class WeatherDayOut(BaseModel):
+    text: str
+    temp_min: int
+    temp_max: int
+    wind_level: int
+    rain_mm: float
+
+
+class WeatherRiskOut(BaseModel):
+    type: str
+    level: str
+    title: str
+    desc: str
+
+
+class WeatherAffectedTaskOut(BaseModel):
+    task_id: int
+    nickname: str
+    action_label: str
+    scheduled_at: str
+    reason: str
+
+
+class WeatherOverviewOut(BaseModel):
+    city: str
+    updated_at: str
+    is_demo: bool
+    today: WeatherDayOut
+    tomorrow: WeatherDayOut
+    risks: list[WeatherRiskOut]
+    affected_tasks: list[WeatherAffectedTaskOut]
+
+
 class QuestionnaireIn(BaseModel):
     # 兼容旧版固定请求，同时允许新版小程序提交任意动态题目。
     answers: dict[str, str | bool] | None = None

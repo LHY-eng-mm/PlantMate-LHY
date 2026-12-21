@@ -15,7 +15,8 @@ from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, 
                       NotificationSettingOut, PlantOut, PlantReminderIn, QuestionnaireIn, RecommendationCard,
                       RecommendationStatusOut, SubscribeAckIn, TaskGroupOut, TaskItem, TaskOut, TaskPostponeIn,
                       TaskSkipIn, TokenOut, UserOut, UserPlantCreate, UserPlantOut, UserPlantUpdateIn, UserUpdateIn, WechatLoginIn,
-                      PersonalizedCarePlanIn, PersonalizedCarePlanOut, AIConversationOut, AIConversationMessageOut, PlantAdminIn, PlantAdminOut)
+                      PersonalizedCarePlanIn, PersonalizedCarePlanOut, AIConversationOut, AIConversationMessageOut, PlantAdminIn, PlantAdminOut,
+                      WeatherAffectedTaskOut, WeatherDayOut, WeatherOverviewOut, WeatherRiskOut)
 
 router = APIRouter(prefix="/api/v1")
 
@@ -448,6 +449,165 @@ def skip_task(task_id: int, data: TaskSkipIn, user: User = Depends(current_user)
     task.status = "skipped"
     if data.reason: task.note = data.reason
     db.commit(); db.refresh(task); return task
+
+
+# ===== 气象风险横幅（7C）=====
+_WEATHER_CACHE: dict[str, dict] = {}
+_WEATHER_CACHE_TTL = 30 * 60  # 30 分钟
+_QWEATHER_URL = "https://devapi.qweather.com/v7/weather/3d"
+_GEO_URL = "https://geoapi.qweather.com/v2/city/lookup"
+_LOCATION_FALLBACK: dict[str, str] = {"南宁": "101300501"}
+
+
+def _demo_weather_days() -> tuple[WeatherDayOut, WeatherDayOut]:
+    return (
+        WeatherDayOut(text="多云", temp_min=22, temp_max=28, wind_level=2, rain_mm=0.0),
+        WeatherDayOut(text="小雨", temp_min=18, temp_max=24, wind_level=3, rain_mm=12.0),
+    )
+
+
+def _parse_wind(scale: object) -> int:
+    text = str(scale or "0").replace("级", "").strip()
+    if "-" in text:
+        text = text.split("-")[-1]
+    return int(text) if text.isdigit() else 0
+
+
+def _parse_weather_day(raw: dict) -> WeatherDayOut | None:
+    try:
+        return WeatherDayOut(
+            text=str(raw.get("textDay") or raw.get("text_day") or "多云"),
+            temp_min=int(float(raw.get("tempMin") or raw.get("temp_min") or 0)),
+            temp_max=int(float(raw.get("tempMax") or raw.get("temp_max") or 0)),
+            wind_level=_parse_wind(raw.get("windScaleDay") or raw.get("wind_scale_day")),
+            rain_mm=float(raw.get("precip") or raw.get("rain_mm") or 0.0),
+        )
+    except (TypeError, ValueError):
+        return None
+
+
+def _resolve_location_id(city: str, key: str) -> str | None:
+    """把城市名解析为和风 LocationID；纯数字直接当作 LocationID。"""
+    text = city.strip()
+    if not text:
+        return None
+    if text.isdigit():
+        return text
+    try:
+        resp = httpx.get(_GEO_URL, params={"location": text, "key": key}, timeout=10.0)
+        resp.raise_for_status()
+        locations = resp.json().get("location") or []
+        if locations and locations[0].get("id"):
+            return str(locations[0]["id"])
+    except Exception:
+        pass
+    return _LOCATION_FALLBACK.get(text)
+
+
+def _fetch_qweather(city: str, key: str) -> tuple[WeatherDayOut, WeatherDayOut] | None:
+    location_id = _resolve_location_id(city, key)
+    if not location_id:
+        return None
+    try:
+        resp = httpx.get(_QWEATHER_URL, params={"location": location_id, "key": key}, timeout=10.0)
+        resp.raise_for_status()
+        daily = resp.json().get("daily") or []
+        if len(daily) < 2:
+            return None
+        today = _parse_weather_day(daily[0])
+        tomorrow = _parse_weather_day(daily[1])
+        if today is None or tomorrow is None:
+            return None
+        return today, tomorrow
+    except Exception:
+        return None
+
+
+def _weather_days(city: str, key: str) -> tuple[WeatherDayOut, WeatherDayOut, bool]:
+    now = _time.time()
+    cached = _WEATHER_CACHE.get(city)
+    if cached and cached["expire_ts"] > now:
+        return cached["today"], cached["tomorrow"], cached["is_demo"]
+    demo_today, demo_tomorrow = _demo_weather_days()
+    today, tomorrow, is_demo = demo_today, demo_tomorrow, True
+    if key:
+        fetched = _fetch_qweather(city, key)
+        if fetched:
+            today, tomorrow = fetched
+            is_demo = False
+    _WEATHER_CACHE[city] = {"expire_ts": now + _WEATHER_CACHE_TTL, "today": today, "tomorrow": tomorrow, "is_demo": is_demo}
+    return today, tomorrow, is_demo
+
+
+def _weather_risks(today: WeatherDayOut, tomorrow: WeatherDayOut) -> list[WeatherRiskOut]:
+    risks: list[WeatherRiskOut] = []
+    if today.rain_mm >= 10 or tomorrow.rain_mm >= 10:
+        risks.append(WeatherRiskOut(type="rain", level="warning", title="降雨提醒", desc="降雨，建议把今日/明日浇水任务顺延 1 天"))
+    if today.temp_max >= 35 or tomorrow.temp_max >= 35:
+        risks.append(WeatherRiskOut(type="heat", level="warning", title="高温提醒", desc="高温，注意遮阴并检查盆土干湿"))
+    if today.temp_min <= 5 or tomorrow.temp_min <= 5:
+        risks.append(WeatherRiskOut(type="cold", level="warning", title="低温提醒", desc="低温，注意防寒移入室内"))
+    if today.wind_level >= 6 or tomorrow.wind_level >= 6:
+        risks.append(WeatherRiskOut(type="wind", level="warning", title="大风提醒", desc="大风，检查高处花盆固定"))
+    return risks
+
+
+def _affected_tasks(db: Session, user_id: int, today: WeatherDayOut, tomorrow: WeatherDayOut) -> list[WeatherAffectedTaskOut]:
+    rain_today = today.rain_mm >= 10
+    rain_tomorrow = tomorrow.rain_mm >= 10
+    if not rain_today and not rain_tomorrow:
+        return []
+    now = datetime.now()
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    tomorrow_start = today_start + timedelta(days=1)
+    day_after_start = today_start + timedelta(days=2)
+    rows = db.execute(
+        select(CareTask, UserPlant.nickname)
+        .join(UserPlant, CareTask.user_plant_id == UserPlant.id)
+        .where(
+            UserPlant.user_id == user_id,
+            UserPlant.archived == False,
+            CareTask.status == "pending",
+            CareTask.care_type == "watering",
+            CareTask.scheduled_at >= today_start,
+            CareTask.scheduled_at < day_after_start,
+        )
+        .order_by(CareTask.scheduled_at)
+    ).all()
+    result: list[WeatherAffectedTaskOut] = []
+    for task, nickname in rows:
+        if task.scheduled_at < tomorrow_start:
+            if not rain_today:
+                continue
+            day_label, rain_mm = "今天", today.rain_mm
+        else:
+            if not rain_tomorrow:
+                continue
+            day_label, rain_mm = "明天", tomorrow.rain_mm
+        result.append(WeatherAffectedTaskOut(
+            task_id=task.id,
+            nickname=nickname,
+            action_label="浇水",
+            scheduled_at=task.scheduled_at.isoformat(),
+            reason=f"{day_label}预计降雨 {rain_mm:.0f}mm，建议顺延 1 天",
+        ))
+    return result
+
+
+@router.get("/weather/overview", response_model=WeatherOverviewOut)
+def weather_overview(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    settings = get_settings()
+    city = settings.weather_city or "南宁"
+    today, tomorrow, is_demo = _weather_days(city, settings.weather_key)
+    return WeatherOverviewOut(
+        city=city,
+        updated_at=datetime.now().isoformat(),
+        is_demo=is_demo,
+        today=today,
+        tomorrow=tomorrow,
+        risks=_weather_risks(today, tomorrow),
+        affected_tasks=_affected_tasks(db, user.id, today, tomorrow),
+    )
 
 
 _LIGHT_RANGES = {

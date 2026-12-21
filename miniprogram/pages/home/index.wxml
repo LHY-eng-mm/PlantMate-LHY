@@ -28,6 +28,9 @@
       <text class="greeting-date">{{todayLabel}}</text>
     </view>
 
+    <!-- 气象风险横幅 -->
+    <pm-weather-banner bind:postponed="onWeatherPostponed"/>
+
     <!-- 空中花园总览卡 -->
     <view class="overview-card">
       <view class="overview-main">

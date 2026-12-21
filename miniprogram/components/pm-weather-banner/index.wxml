@@ -1,0 +1,42 @@
+<block wx:if="{{overview}}">
+  <!-- 无风险 -->
+  <view wx:if="{{!firstRisk}}" class="wbanner wbanner-calm" bindtap="openSheet">
+    <text class="wbanner-calm-text">今日 {{overview.today.text}} {{overview.today.temp_min}}–{{overview.today.temp_max}}℃ · 适宜养护</text>
+    <text wx:if="{{overview.is_demo}}" class="wbanner-demo">演示数据</text>
+  </view>
+
+  <!-- 有风险 -->
+  <view wx:else class="wbanner {{firstRisk.level==='danger' ? 'wbanner-danger' : 'wbanner-warning'}}" bindtap="openSheet">
+    <pm-icon name="{{riskIcon}}" tone="{{riskTone}}" size="40"/>
+    <text class="wbanner-title">{{firstRisk.title}}</text>
+    <view class="wbanner-right">
+      <text wx:if="{{overview.is_demo}}" class="wbanner-demo">演示数据</text>
+      <text class="wbanner-more">查看 ›</text>
+    </view>
+  </view>
+</block>
+
+<!-- 说明卡 -->
+<view wx:if="{{sheetVisible}}" class="wmask" bindtap="closeSheet"></view>
+<view class="wsheet {{sheetVisible ? 'show' : ''}}" catchtap="noop">
+  <view class="wsheet-handle"></view>
+  <view class="wsheet-head">
+    <view class="wsheet-title">气象风险</view>
+    <view wx:if="{{overview.is_demo}}" class="wsheet-demo-tip">演示数据 · 仅作展示</view>
+  </view>
+  <scroll-view scroll-y class="wsheet-body">
+    <view class="wrisk" wx:for="{{overview.risks}}" wx:key="type">
+      <view class="wrisk-title">{{item.title}}</view>
+      <view class="wrisk-desc">{{item.desc}}</view>
+    </view>
+    <block wx:if="{{overview.affected_tasks.length}}">
+      <view class="waffect-title">受影响任务</view>
+      <view class="waffect" wx:for="{{overview.affected_tasks}}" wx:key="task_id">
+        <view class="waffect-name">{{item.nickname}} · {{item.action_label}}</view>
+        <view class="waffect-meta">{{item.dateLabel}}</view>
+        <view class="waffect-reason">{{item.reason}}</view>
+      </view>
+    </block>
+  </scroll-view>
+  <view wx:if="{{overview.affected_tasks.length}}" class="wpostpone-btn {{postponing ? 'disabled' : ''}}" bindtap="postponeAll">{{postponing ? '顺延中…' : '一键顺延这 ' + overview.affected_tasks.length + ' 项浇水'}}</view>
+</view>

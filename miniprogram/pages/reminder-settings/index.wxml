@@ -26,6 +26,11 @@
       </view>
     </view>
 
+    <view class="card">
+      <view class="weather-card-title">气象联动</view>
+      <view class="weather-card-desc">首页会根据天气预报提示风险；降雨时你可以一键顺延浇水任务</view>
+    </view>
+
     <block wx:if="{{enabled}}">
       <view class="card">
         <view class="row-title">提醒时间段</view>

@@ -18,11 +18,19 @@ class Settings(BaseSettings):
     dashscope_api_key: str = ""
     dashscope_base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
     dashscope_model: str = "qwen-plus"
+    qweather_key: str = ""
+    qweather_api_key: str = ""
+    weather_city: str = "南宁"
     model_config = SettingsConfigDict(env_file=str(Path(__file__).resolve().parents[3] / ".env"), extra="ignore")
 
     @property
     def cors_list(self) -> list[str]:
         return [x.strip() for x in self.cors_origins.split(",") if x.strip()]
+
+    @property
+    def weather_key(self) -> str:
+        """优先取非空的天气 key（兼容 QWEATHER_KEY / QWEATHER_API_KEY）。"""
+        return self.qweather_key or self.qweather_api_key
 
 
 @lru_cache

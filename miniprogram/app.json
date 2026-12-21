@@ -21,7 +21,8 @@
     "pm-skeleton": "/components/pm-skeleton/index",
     "pm-icon": "/components/pm-icon/index",
     "pm-bottom-bar": "/components/pm-bottom-bar/index",
-    "pm-plant-sheet": "/components/pm-plant-sheet/index"
+    "pm-plant-sheet": "/components/pm-plant-sheet/index",
+    "pm-weather-banner": "/components/pm-weather-banner/index"
   },
   "window": {
     "navigationBarTitleText": "PlantMate",
