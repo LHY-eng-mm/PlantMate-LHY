@@ -1,5 +1,6 @@
 ﻿from datetime import datetime, timedelta
 import time as _time
+import uuid
 from pathlib import Path
 import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
@@ -16,7 +17,7 @@ from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, 
                       RecommendationStatusOut, SubscribeAckIn, TaskGroupOut, TaskItem, TaskOut, TaskPostponeIn,
                       TaskSkipIn, TokenOut, UserOut, UserPlantCreate, UserPlantOut, UserPlantUpdateIn, UserUpdateIn, WechatLoginIn,
                       PersonalizedCarePlanIn, PersonalizedCarePlanOut, AIConversationOut, AIConversationMessageOut, PlantAdminIn, PlantAdminOut,
-                      WeatherAffectedTaskOut, WeatherDayOut, WeatherOverviewOut, WeatherRiskOut)
+                      WeatherAffectedTaskOut, WeatherDayOut, WeatherOverviewOut, WeatherRiskOut, WxacodeIn, WxacodeOut)
 
 router = APIRouter(prefix="/api/v1")
 
@@ -608,6 +609,94 @@ def weather_overview(user: User = Depends(current_user), db: Session = Depends(g
         risks=_weather_risks(today, tomorrow),
         affected_tasks=_affected_tasks(db, user.id, today, tomorrow),
     )
+
+
+# ===== 分享小程序码（7D）=====
+_WX_TOKEN_CACHE: dict[str, dict] = {}
+_VALID_WXACODE_PAGES = {
+    "pages/home/index", "pages/login/index", "pages/questionnaire/index", "pages/environment/index",
+    "pages/plant-detail/index", "pages/recommend/index", "pages/plants/index", "pages/add-plant/index",
+    "pages/ai-assistant/index", "pages/garden-plan/index", "pages/reminder-settings/index", "pages/care-plan/index",
+    "pages/personal-care/index", "pages/edit-profile/index", "pages/profile/index",
+}
+
+
+def _wx_access_token(settings) -> str:
+    """获取并缓存微信 access_token（expires_in 减 300 秒，不打印/返回任何密钥）。"""
+    appid = settings.wechat_app_id
+    secret = settings.wechat_app_secret
+    now = _time.time()
+    cached = _WX_TOKEN_CACHE.get(appid)
+    if cached and cached["expire_ts"] > now:
+        return cached["token"]
+    try:
+        resp = httpx.get(
+            "https://api.weixin.qq.com/cgi-bin/token",
+            params={"grant_type": "client_credential", "appid": appid, "secret": secret},
+            timeout=10.0,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        token = data.get("access_token")
+        if not token:
+            raise ValueError("missing access_token")
+        expires_in = int(data.get("expires_in", 7200))
+        _WX_TOKEN_CACHE[appid] = {"token": token, "expire_ts": now + max(60, expires_in - 300)}
+        return token
+    except Exception:
+        raise HTTPException(503, "小程序码生成失败，请稍后重试")
+
+
+@router.post("/share/wxacode", response_model=WxacodeOut)
+def share_wxacode(data: WxacodeIn, user: User = Depends(current_user)):
+    settings = get_settings()
+    page = (data.page or "pages/home/index").strip()
+    scene = (data.scene or "share").strip()
+    if not page.startswith("pages/") or page not in _VALID_WXACODE_PAGES:
+        raise HTTPException(400, "页面路径不合法")
+    if len(scene) > 32:
+        raise HTTPException(400, "scene 长度不能超过 32")
+    if not settings.wechat_app_id or not settings.wechat_app_secret:
+        raise HTTPException(503, "小程序码服务未配置")
+
+    def _download(access_token: str, retried: bool = False) -> tuple[bytes, str] | None:
+        try:
+            resp = httpx.post(
+                "https://api.weixin.qq.com/wxa/getwxacodeunlimit",
+                params={"access_token": access_token},
+                json={"scene": scene, "page": page, "check_path": False, "env_version": "release", "width": 280},
+                timeout=15.0,
+            )
+        except httpx.HTTPError:
+            return None
+        content_type = resp.headers.get("content-type", "").lower()
+        if "image" in content_type:
+            ext = "jpg" if ("jpeg" in content_type or "jpg" in content_type) else "png"
+            return resp.content, ext
+        try:
+            errcode = resp.json().get("errcode")
+        except Exception:
+            errcode = None
+        if errcode in (40001, 40014, 42001) and not retried:
+            _WX_TOKEN_CACHE.pop(settings.wechat_app_id, None)
+            try:
+                new_token = _wx_access_token(settings)
+            except HTTPException:
+                return None
+            return _download(new_token, retried=True)
+        return None
+
+    token = _wx_access_token(settings)
+    result = _download(token)
+    if result is None:
+        raise HTTPException(503, "小程序码生成失败，请稍后重试")
+    image_bytes, ext = result
+
+    filename = f"wxacode-{uuid.uuid4().hex}.{ext}"
+    target = Path(settings.upload_dir) / filename
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(image_bytes)
+    return WxacodeOut(image_url=f"/uploads/{filename}")
 
 
 _LIGHT_RANGES = {

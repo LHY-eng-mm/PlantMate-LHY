@@ -1,5 +1,6 @@
 import { applySenior } from '../../utils/senior';
 import { computePlans, GardenPlan } from '../../utils/garden-plans';
+import { request, fileUrl, hasToken } from '../../utils/api';
 
 const LAYER_ORDER = ['上层', '中层', '地被', '垂吊'];
 const LEVEL_LABEL = ['简约', '清爽', '均衡', '丰富', '立体'];
@@ -18,6 +19,155 @@ function decorate(plan: GardenPlan) {
   };
 }
 
+const POSTER_W = 750;
+const POSTER_H = 1200;
+
+function formatDate(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function wrapText(ctx: any, text: string, maxWidth: number): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const ch of text.split('')) {
+    const test = line + ch;
+    if (line && ctx.measureText(test).width > maxWidth) {
+      lines.push(line);
+      line = ch;
+    } else {
+      line = test;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function drawRoundRect(ctx: any, x: number, y: number, w: number, h: number, r: number) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawPosterScene(ctx: any, W: number, H: number, plan: any) {
+  const GREEN = '#287856';
+  const DEEP = '#173F2D';
+  const GRAY = '#37423D';
+  const LIGHT = '#A7B5AE';
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, W, H);
+
+  // 顶部品牌条
+  ctx.fillStyle = GREEN;
+  ctx.fillRect(0, 0, W, 150);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 40px sans-serif';
+  ctx.fillText('PlantMate', 40, 76);
+  ctx.font = '24px sans-serif';
+  ctx.fillText('空中花园 · 定制方案', 40, 122);
+
+  // 方案名
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = DEEP;
+  ctx.font = 'bold 48px sans-serif';
+  ctx.fillText(plan.name, 40, 230);
+
+  // 价格
+  ctx.fillStyle = GREEN;
+  ctx.font = 'bold 72px sans-serif';
+  ctx.fillText(`¥${plan.price}`, 40, 330);
+
+  // 预估方案小标签
+  const pillText = '预估方案';
+  ctx.font = '24px sans-serif';
+  const pillW = ctx.measureText(pillText).width + 40;
+  drawRoundRect(ctx, W - 40 - pillW, 298, pillW, 44, 22);
+  ctx.fillStyle = '#E3F0EA';
+  ctx.fill();
+  ctx.fillStyle = GREEN;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(pillText, W - 40 - pillW / 2, 321);
+
+  // 分隔线
+  ctx.strokeStyle = '#EEF4F0';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(40, 380);
+  ctx.lineTo(W - 40, 380);
+  ctx.stroke();
+
+  // 植物层次
+  let y = 432;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  const layers = plan.layers || [];
+  layers.forEach((layer: any) => {
+    ctx.fillStyle = GREEN;
+    ctx.font = 'bold 30px sans-serif';
+    ctx.fillText(layer.layer, 40, y);
+    y += 48;
+    const plantText = layer.plants.map((p: any) => `${p.name} ×${p.count}`).join('  ·  ');
+    ctx.fillStyle = GRAY;
+    ctx.font = '26px sans-serif';
+    wrapText(ctx, plantText, W - 80).forEach((ln) => {
+      ctx.fillText(ln, 40, y);
+      y += 42;
+    });
+    y += 22;
+  });
+
+  // 指标
+  y += 12;
+  const metrics = [
+    { v: plan.landscape, l: '景观指数' },
+    { v: plan.difficulty, l: '养护难度' },
+    { v: plan.petSafeText || (plan.petSafe ? '宠物友好' : '部分需远离宠物'), l: '宠物' },
+  ];
+  const colW = (W - 80) / 3;
+  metrics.forEach((m, i) => {
+    const cx = 40 + colW * i + colW / 2;
+    ctx.fillStyle = DEEP;
+    ctx.font = 'bold 34px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(String(m.v), cx, y);
+    ctx.fillStyle = LIGHT;
+    ctx.font = '24px sans-serif';
+    ctx.fillText(m.l, cx, y + 40);
+  });
+  y += 88;
+
+  // 底部：日期 + 免责声明（左侧，避开右下角小程序码区域）
+  const reserved = 220 + 20;
+  const maxW = W - 80 - reserved;
+  ctx.textAlign = 'left';
+  ctx.font = '22px sans-serif';
+  ctx.fillStyle = LIGHT;
+  const disclaimer = '本方案为 PlantMate 生成的预估方案，实际养护与花费请以实际情况为准。';
+  const dLines = wrapText(ctx, disclaimer, maxW);
+  const footY = H - 40 - dLines.length * 36 - 40;
+  dLines.forEach((ln, i) => {
+    ctx.fillText(ln, 40, footY + i * 36);
+  });
+  ctx.fillText(formatDate(new Date()), 40, footY + dLines.length * 36 + 8);
+}
+
+function drawBrand(ctx: any, W: number, H: number) {
+  ctx.fillStyle = '#287856';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 36px sans-serif';
+  ctx.fillText('PlantMate', W - 40, H - 56);
+}
+
 Page({
   data: {
     budget: 1500,
@@ -30,6 +180,8 @@ Page({
     listPlanId: '',
     listPlan: null as any,
     senior: false,
+    generating: false,
+    generatingId: '',
   },
 
   computeTimer: 0 as any,
@@ -100,6 +252,143 @@ Page({
   },
 
   closeList() { this.setData({ listPlanId: '', listPlan: null }); },
+
+  async onGeneratePoster(e: any) {
+    if (this.data.generating) return;
+    const id = e.currentTarget.dataset.id;
+    const plan = this.data.plans.find((p: any) => p.id === id);
+    if (!plan) return;
+    this.setData({ generating: true, generatingId: id });
+
+    let codeUrl = '';
+    if (hasToken()) {
+      try {
+        const res: any = await request('/share/wxacode', 'POST', { page: 'pages/home/index', scene: 'share' });
+        codeUrl = res?.image_url || '';
+      } catch (err) {
+        codeUrl = '';
+      }
+    }
+
+    try {
+      const tempFilePath = await this.drawPoster(plan, codeUrl);
+      this.savePoster(tempFilePath);
+    } catch (err) {
+      wx.showToast({ title: '海报生成失败，请重试', icon: 'none' });
+    } finally {
+      this.setData({ generating: false, generatingId: '' });
+    }
+  },
+
+  drawPoster(plan: any, codeUrl: string): Promise<string> {
+    return new Promise((resolve, reject) => {
+      wx.createSelectorQuery()
+        .select('#posterCanvas')
+        .fields({ node: true, size: true })
+        .exec((res) => {
+          const canvas = res?.[0]?.node;
+          if (!canvas) return reject(new Error('no canvas node'));
+          const ctx = canvas.getContext('2d');
+          canvas.width = POSTER_W;
+          canvas.height = POSTER_H;
+          drawPosterScene(ctx, POSTER_W, POSTER_H, plan);
+
+          const finish = () => {
+            wx.canvasToTempFilePath({
+              canvas,
+              destWidth: POSTER_W,
+              destHeight: POSTER_H,
+              fileType: 'png',
+              success: (r: any) => resolve(r.tempFilePath),
+              fail: reject,
+            });
+          };
+
+          if (!codeUrl) {
+            drawBrand(ctx, POSTER_W, POSTER_H);
+            return finish();
+          }
+
+          const img = canvas.createImage();
+          img.onload = () => {
+            try {
+              const size = 180;
+              const x = POSTER_W - 40 - size;
+              const y = POSTER_H - 40 - size;
+              ctx.fillStyle = '#FFFFFF';
+              ctx.fillRect(x - 12, y - 12, size + 24, size + 24);
+              ctx.strokeStyle = '#EEF4F0';
+              ctx.lineWidth = 2;
+              ctx.strokeRect(x - 12, y - 12, size + 24, size + 24);
+              ctx.drawImage(img, x, y, size, size);
+            } catch (err) {
+              drawBrand(ctx, POSTER_W, POSTER_H);
+            }
+            finish();
+          };
+          img.onerror = () => {
+            drawBrand(ctx, POSTER_W, POSTER_H);
+            finish();
+          };
+          img.src = fileUrl(codeUrl);
+        });
+    });
+  },
+
+  savePoster(tempFilePath: string) {
+    const preview = () => wx.previewImage({ urls: [tempFilePath] });
+
+    wx.getSetting({
+      success: (res) => {
+        if (res.authSetting['scope.writePhotosAlbum'] === false) {
+          wx.showModal({
+            title: '需要相册权限',
+            content: '保存海报需要相册权限，是否前往设置开启？',
+            confirmText: '去设置',
+            success: (r) => {
+              if (r.confirm) wx.openSetting();
+              preview();
+            },
+            fail: preview,
+          });
+          return;
+        }
+        this.saveImage(tempFilePath, preview);
+      },
+      fail: () => {
+        wx.showToast({ title: '可长按海报图片保存', icon: 'none' });
+        preview();
+      },
+    });
+  },
+
+  saveImage(tempFilePath: string, preview: () => void) {
+    wx.saveImageToPhotosAlbum({
+      filePath: tempFilePath,
+      success: () => {
+        wx.showToast({ title: '已保存到相册', icon: 'success' });
+        preview();
+      },
+      fail: (err: any) => {
+        const msg = String(err?.errMsg || '');
+        if (/auth\s*deny|auth\s*denied|authorize|permission/i.test(msg)) {
+          wx.showModal({
+            title: '需要相册权限',
+            content: '保存海报需要相册权限，是否前往设置开启？',
+            confirmText: '去设置',
+            success: (r) => {
+              if (r.confirm) wx.openSetting();
+              preview();
+            },
+            fail: preview,
+          });
+        } else {
+          wx.showToast({ title: '保存失败，可长按海报图片保存', icon: 'none' });
+          preview();
+        }
+      },
+    });
+  },
 
   noop() {},
 });

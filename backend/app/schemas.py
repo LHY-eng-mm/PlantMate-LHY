@@ -186,6 +186,15 @@ class WeatherOverviewOut(BaseModel):
     affected_tasks: list[WeatherAffectedTaskOut]
 
 
+class WxacodeIn(BaseModel):
+    page: str = "pages/home/index"
+    scene: str = "share"
+
+
+class WxacodeOut(BaseModel):
+    image_url: str
+
+
 class QuestionnaireIn(BaseModel):
     # 兼容旧版固定请求，同时允许新版小程序提交任意动态题目。
     answers: dict[str, str | bool] | None = None

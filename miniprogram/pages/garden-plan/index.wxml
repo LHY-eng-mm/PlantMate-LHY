@@ -60,6 +60,7 @@
           <view class="gp-compare-btn {{comparing.indexOf(item.id)>=0?'active':''}}" data-id="{{item.id}}" bindtap="toggleCompare">{{comparing.indexOf(item.id)>=0?'已选对比':'加入对比'}}</view>
           <view class="gp-list-btn" data-id="{{item.id}}" bindtap="toggleList">查看清单</view>
         </view>
+        <view class="gp-poster-btn {{generating && generatingId===item.id ? 'loading' : ''}}" data-id="{{item.id}}" catchtap="onGeneratePoster">{{generating && generatingId===item.id ? '生成中…' : '生成分享海报'}}</view>
       </view>
     </view>
   </scroll-view>
@@ -71,6 +72,8 @@
 
   <view class="gp-disclaimer">方案与价格为演示估算，植物清单参考 PlantMate 植物知识库，实际以采购与现场条件为准。</view>
   <view class="gp-bottom-space"></view>
+
+  <canvas type="2d" id="posterCanvas" class="poster-canvas"></canvas>
 
   <!-- 清单弹层 -->
   <view wx:if="{{listPlan}}" class="gp-sheet-mask" bindtap="closeList">
