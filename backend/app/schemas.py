@@ -85,12 +85,12 @@ class PlantAdminIn(BaseModel):
     # 精准选配新增字段（可选，带默认值）
     wind_resistance: str | None = Field(default="medium", pattern="^(weak|medium|strong)$")
     growth_form: str | None = Field(default="herb", pattern="^(herb|shrub|tree|vine|succulent)$")
-    mature_height_cm: int | None = Field(default=0, ge=0, le=100000)
+    mature_height_cm: int | None = Field(default=0)
     root_type: str | None = Field(default="medium", pattern="^(shallow|medium|deep)$")
-    container_weight_kg: int | None = Field(default=0, ge=0, le=100000)
+    container_weight_kg: int | None = Field(default=0)
     safety_level: str | None = Field(default="caution", pattern="^(safe|caution|restricted)$")
     suitable_orientation: str | None = Field(default="", max_length=64)
-    max_floor_level: int | None = Field(default=3, ge=1, le=5)
+    max_floor_level: int | None = Field(default=3)
 
 
 class PlantAdminOut(PlantAdminIn):

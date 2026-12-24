@@ -1387,6 +1387,47 @@ def _admin_plant_out(species: PlantSpecies, card: PlantRecommendationCard | None
     return PlantAdminOut(**base, status=species.status, **card_values)
 
 
+# 精准选配新增字段的默认值与范围校验（A2）
+_PLANT_INNOVATION_DEFAULTS = {
+    "wind_resistance": "medium",
+    "growth_form": "herb",
+    "mature_height_cm": 0,
+    "root_type": "medium",
+    "container_weight_kg": 0,
+    "safety_level": "caution",
+    "suitable_orientation": "",
+    "max_floor_level": 3,
+}
+
+
+_VALID_ORIENTATIONS = ("east", "south", "west", "north")
+
+
+def _validate_plant_innovation_fields(data: PlantAdminIn) -> None:
+    """对 A1 新增的 8 个字段做范围校验，超范围返回 400 与中文提示。"""
+    if data.mature_height_cm is not None and not (0 <= data.mature_height_cm <= 1000):
+        raise HTTPException(400, "成熟株高需在 0–1000 cm 之间")
+    if data.container_weight_kg is not None and not (0 <= data.container_weight_kg <= 500):
+        raise HTTPException(400, "含盆土估重需在 0–500 kg 之间")
+    if data.max_floor_level is not None and not (1 <= data.max_floor_level <= 5):
+        raise HTTPException(400, "可承受最高楼层风环境需在 1–5 之间")
+    # 适宜朝向：空值或 east/south/west/north 的逗号分隔列表（大小写敏感）。
+    # 接口约定：丢弃空 token 并归一化（"east, south"→"east,south"，"east,"→"east"，"south,south"→"south"），不视为非法。
+    if data.suitable_orientation is not None:
+        raw = data.suitable_orientation.strip()
+        if raw:
+            tokens = [t for t in (x.strip() for x in raw.split(",")) if t]
+            if not tokens:
+                raise HTTPException(400, "适宜朝向仅支持 east/south/west/north，多个值用英文逗号分隔")
+            seen: list[str] = []
+            for t in tokens:
+                if t not in _VALID_ORIENTATIONS:
+                    raise HTTPException(400, "适宜朝向仅支持 east/south/west/north，多个值用英文逗号分隔")
+                if t not in seen:
+                    seen.append(t)
+            data.suitable_orientation = ",".join(seen)
+
+
 @router.get("/admin/plants", response_model=list[PlantAdminOut])
 def admin_plants(q: str | None = Query(None), _: AdminUser = Depends(current_admin), db: Session = Depends(get_db)):
     stmt = select(PlantSpecies)
@@ -1400,7 +1441,11 @@ def admin_plants(q: str | None = Query(None), _: AdminUser = Depends(current_adm
 def create_admin_plant(data: PlantAdminIn, _: AdminUser = Depends(current_admin), db: Session = Depends(get_db)):
     if data.water_interval_min_days > data.water_interval_max_days: raise HTTPException(422, "最短浇水周期不能大于最长周期")
     if data.temperature_min > data.temperature_max: raise HTTPException(422, "最低温度不能大于最高温度")
-    species = PlantSpecies(**data.model_dump(exclude=set(_PLANT_CARD_FIELDS)))
+    _validate_plant_innovation_fields(data)
+    values = data.model_dump(exclude=set(_PLANT_CARD_FIELDS))
+    for k, d in _PLANT_INNOVATION_DEFAULTS.items():
+        if values.get(k) is None: values[k] = d
+    species = PlantSpecies(**values)
     db.add(species); db.flush()
     card = PlantRecommendationCard(species_id=species.id, **data.model_dump(include=set(_PLANT_CARD_FIELDS)))
     db.add(card); db.commit(); db.refresh(species)
@@ -1411,16 +1456,23 @@ def create_admin_plant(data: PlantAdminIn, _: AdminUser = Depends(current_admin)
 def update_admin_plant(plant_id: int, data: PlantAdminIn, _: AdminUser = Depends(current_admin), db: Session = Depends(get_db)):
     if data.water_interval_min_days > data.water_interval_max_days: raise HTTPException(422, "最短浇水周期不能大于最长周期")
     if data.temperature_min > data.temperature_max: raise HTTPException(422, "最低温度不能大于最高温度")
+    _validate_plant_innovation_fields(data)
     species = db.get(PlantSpecies, plant_id)
     if not species: raise HTTPException(404, "植物不存在")
-    values = data.model_dump()
+    values = data.model_dump(exclude_unset=True)
+    # 显式传 null 的 8 个新字段语义为「不修改」：pop 掉以保留数据库原值，
+    # 避免 NOT NULL 列被打成 NULL 或把已配置数据回落成默认值。
+    for k in list(values.keys()):
+        if k in _PLANT_INNOVATION_DEFAULTS and values[k] is None:
+            values.pop(k)
     card_fields = set(_PLANT_CARD_FIELDS)
     for key, value in values.items():
         if key not in card_fields: setattr(species, key, value)
     card = db.get(PlantRecommendationCard, plant_id)
     if not card:
         card = PlantRecommendationCard(species_id=plant_id); db.add(card)
-    for key in card_fields: setattr(card, key, values[key])
+    for key, value in values.items():
+        if key in card_fields: setattr(card, key, value)
     db.commit(); db.refresh(species)
     return _admin_plant_out(species, card)
 
