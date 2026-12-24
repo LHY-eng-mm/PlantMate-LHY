@@ -1372,13 +1372,18 @@ def admin_delete_question(question_id:int,_:AdminUser=Depends(current_admin),db:
     db.commit();return Response(status_code=204)
 
 
+# 推荐卡字段：与 plant_species 主表字段区分。物种新增字段（wind_resistance 等，见
+# migration_innovation_1.sql）不属于卡片字段，会通过 PlantOut/PlantAdminIn 自动透传读写。
+_PLANT_CARD_FIELDS = (
+    "subtitle", "badge", "intro", "light_care", "water_care", "temperature_care",
+    "fertilizer_care", "pruning_care", "tip", "image_key", "theme_code", "recommendation_stars",
+)
+
+
 def _admin_plant_out(species: PlantSpecies, card: PlantRecommendationCard | None) -> PlantAdminOut:
     base = PlantOut.model_validate(species).model_dump()
     base.pop("light_care", None)
-    card_values = {field: getattr(card, field) for field in (
-        "subtitle", "badge", "intro", "light_care", "water_care", "temperature_care", "fertilizer_care",
-        "pruning_care", "tip", "image_key", "theme_code", "recommendation_stars"
-    )} if card else {}
+    card_values = {field: getattr(card, field) for field in _PLANT_CARD_FIELDS} if card else {}
     return PlantAdminOut(**base, status=species.status, **card_values)
 
 
@@ -1395,9 +1400,9 @@ def admin_plants(q: str | None = Query(None), _: AdminUser = Depends(current_adm
 def create_admin_plant(data: PlantAdminIn, _: AdminUser = Depends(current_admin), db: Session = Depends(get_db)):
     if data.water_interval_min_days > data.water_interval_max_days: raise HTTPException(422, "最短浇水周期不能大于最长周期")
     if data.temperature_min > data.temperature_max: raise HTTPException(422, "最低温度不能大于最高温度")
-    species = PlantSpecies(**data.model_dump(exclude={"subtitle", "badge", "intro", "light_care", "water_care", "temperature_care", "fertilizer_care", "pruning_care", "tip", "image_key", "theme_code", "recommendation_stars"}))
+    species = PlantSpecies(**data.model_dump(exclude=set(_PLANT_CARD_FIELDS)))
     db.add(species); db.flush()
-    card = PlantRecommendationCard(species_id=species.id, **data.model_dump(include={"subtitle", "badge", "intro", "light_care", "water_care", "temperature_care", "fertilizer_care", "pruning_care", "tip", "image_key", "theme_code", "recommendation_stars"}))
+    card = PlantRecommendationCard(species_id=species.id, **data.model_dump(include=set(_PLANT_CARD_FIELDS)))
     db.add(card); db.commit(); db.refresh(species)
     return _admin_plant_out(species, card)
 
@@ -1409,7 +1414,7 @@ def update_admin_plant(plant_id: int, data: PlantAdminIn, _: AdminUser = Depends
     species = db.get(PlantSpecies, plant_id)
     if not species: raise HTTPException(404, "植物不存在")
     values = data.model_dump()
-    card_fields = {"subtitle", "badge", "intro", "light_care", "water_care", "temperature_care", "fertilizer_care", "pruning_care", "tip", "image_key", "theme_code", "recommendation_stars"}
+    card_fields = set(_PLANT_CARD_FIELDS)
     for key, value in values.items():
         if key not in card_fields: setattr(species, key, value)
     card = db.get(PlantRecommendationCard, plant_id)

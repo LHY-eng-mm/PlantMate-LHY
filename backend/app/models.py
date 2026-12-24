@@ -32,6 +32,15 @@ class PlantSpecies(Base):
     care_summary: Mapped[str] = mapped_column(Text)
     source_url: Mapped[str | None] = mapped_column(String(512))
     status: Mapped[str] = mapped_column(String(20), default="published")
+    # 住宅环境 + 生长特征 + 种植安全（新增，见 database/migration_innovation_1.sql）
+    wind_resistance: Mapped[str] = mapped_column(String(20), default="medium")
+    growth_form: Mapped[str] = mapped_column(String(20), default="herb")
+    mature_height_cm: Mapped[int] = mapped_column(Integer, default=0)
+    root_type: Mapped[str] = mapped_column(String(20), default="medium")
+    container_weight_kg: Mapped[int] = mapped_column(Integer, default=0)
+    safety_level: Mapped[str] = mapped_column(String(20), default="caution")
+    suitable_orientation: Mapped[str] = mapped_column(String(64), default="")
+    max_floor_level: Mapped[int] = mapped_column(Integer, default=3)
 
 
 class UserPlant(Base):
@@ -147,6 +156,12 @@ class EnvironmentProfile(Base):
     has_pet: Mapped[bool] = mapped_column(Boolean, default=False)
     temperature: Mapped[str] = mapped_column(String(20))
     preference: Mapped[str] = mapped_column(String(20))
+    # 住宅环境补充字段（新增，均可空，旧数据不回填）
+    floor_level: Mapped[str | None] = mapped_column(String(10))
+    orientation: Mapped[str | None] = mapped_column(String(20))
+    wind_exposure: Mapped[str | None] = mapped_column(String(10))
+    railing_safety: Mapped[str | None] = mapped_column(String(10))
+    garden_area_sqm: Mapped[int | None] = mapped_column(Integer)
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
 

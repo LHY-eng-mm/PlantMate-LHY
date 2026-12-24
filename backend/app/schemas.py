@@ -44,6 +44,15 @@ class PlantOut(BaseModel):
     temperature_min: int; temperature_max: int; pet_safe: bool; toxicity_note: str | None
     care_summary: str; source_url: str | None
     light_care: str | None = None
+    # 精准选配新增字段（见 migration_innovation_1.sql）
+    wind_resistance: str | None = None
+    growth_form: str | None = None
+    mature_height_cm: int | None = None
+    root_type: str | None = None
+    container_weight_kg: int | None = None
+    safety_level: str | None = None
+    suitable_orientation: str | None = None
+    max_floor_level: int | None = None
 
 
 class PlantAdminIn(BaseModel):
@@ -73,6 +82,15 @@ class PlantAdminIn(BaseModel):
     image_key: str = Field(default="plant-default", max_length=80)
     theme_code: str = Field(default="forest", max_length=24)
     recommendation_stars: int = Field(default=4, ge=1, le=5)
+    # 精准选配新增字段（可选，带默认值）
+    wind_resistance: str | None = Field(default="medium", pattern="^(weak|medium|strong)$")
+    growth_form: str | None = Field(default="herb", pattern="^(herb|shrub|tree|vine|succulent)$")
+    mature_height_cm: int | None = Field(default=0, ge=0, le=100000)
+    root_type: str | None = Field(default="medium", pattern="^(shallow|medium|deep)$")
+    container_weight_kg: int | None = Field(default=0, ge=0, le=100000)
+    safety_level: str | None = Field(default="caution", pattern="^(safe|caution|restricted)$")
+    suitable_orientation: str | None = Field(default="", max_length=64)
+    max_floor_level: int | None = Field(default=3, ge=1, le=5)
 
 
 class PlantAdminOut(PlantAdminIn):
@@ -216,6 +234,12 @@ class EnvironmentProfileOut(BaseModel):
     has_pet: bool
     temperature: str
     preference: str
+    # 住宅环境补充字段（全部 Optional，旧数据不回填）
+    floor_level: str | None = None
+    orientation: str | None = None
+    wind_exposure: str | None = None
+    railing_safety: str | None = None
+    garden_area_sqm: int | None = None
     updated_at: datetime
 
 
