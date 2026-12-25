@@ -119,14 +119,14 @@ def plant_recommendation_card(plant_id: int, user: User | None = Depends(current
     plant = db.get(PlantSpecies, plant_id)
     if not plant or plant.status != "published": raise HTTPException(404, "植物不存在")
     content = db.get(PlantRecommendationCard, plant_id)
-    detail = None; answers = None
+    detail = None; answers = None; params = _algorithm_parameters(db)
     if user:
         profile = db.scalar(select(RecommendationProfile).where(RecommendationProfile.user_id == user.id))
         if profile:
             answers = profile.answers
             weights = {q.code: float(q.weight) for q in db.scalars(select(QuestionnaireQuestion).where(QuestionnaireQuestion.enabled == True)).all()}
-            detail = _score_plant(answers, plant, _algorithm_parameters(db), weights)
-    return _card(90, plant, ["来自 PlantMate 植物知识库"], False, content, detail, answers)
+            detail = _score_plant(answers, plant, params, weights)
+    return _card(90, plant, ["来自 PlantMate 植物知识库"], False, content, detail, answers, params)
 
 
 _IMAGE_MAP = {1: "pothos", 2: "spider", 5: "monstera", 8: "money-tree"}
@@ -900,8 +900,9 @@ def _score_plant(answers,plant,params,weights=None):
     if answers.get("has_pet"):reasons.append("对猫狗更友好")
     return {"excluded":False,"base_score":params["base_score"],"items":items,"raw_total":round(raw,2),"final_score":final,"reasons":reasons[:3] or ["综合养护条件较为均衡"]}
 
-def _adaptation_fields(detail: dict, answers: dict, plant: PlantSpecies) -> tuple[list[str], str, int | None]:
+def _adaptation_fields(detail: dict, answers: dict, plant: PlantSpecies, params=None) -> tuple[list[str], str, int | None]:
     """住宅适配标签/安全说明/适配分；默认答案三项 raw 全 0 时返回空（页面零变化）。"""
+    params = params or _algorithm_parameters()
     if detail.get("excluded"):
         return [], f"按你当前住宅环境不建议摆放：{detail.get('exclude_reason','')}", None
     raw: dict[str, int] = {}
@@ -923,7 +924,7 @@ def _adaptation_fields(detail: dict, answers: dict, plant: PlantSpecies) -> tupl
     tags = list(dict.fromkeys(tags))[:3]
     total = wind + ori + rail
     score = int(max(0, min(100, round(50 + total * 50 / 24))))
-    params = _algorithm_parameters(); env = _env_wind_level(answers, params)
+    env = _env_wind_level(answers, params)
     notes: list[str] = []
     if env >= 5: notes.append("高层/强风环境，建议靠内摆放并固定花盆")
     elif env == 4: notes.append("中高楼层风环境，建议避风摆放并加固花盆")
@@ -948,11 +949,11 @@ def _recommend(answers:dict,plants:list[PlantSpecies],params=None,weights=None):
 
 def _card(score: int, plant: PlantSpecies, reasons: list[str], saved: bool = False,
           content: PlantRecommendationCard | None = None, detail: dict | None = None,
-          answers: dict | None = None) -> RecommendationCard:
+          answers: dict | None = None, params: dict | None = None) -> RecommendationCard:
     light = "放在明亮散射光处，避免夏季正午暴晒" if "bright" in plant.light_level else "可适应柔和散射光，避免长期完全阴暗"
     adaptation_tags, safety_note, adaptation_score = [], "", None
     if detail is not None and answers is not None:
-        adaptation_tags, safety_note, adaptation_score = _adaptation_fields(detail, answers, plant)
+        adaptation_tags, safety_note, adaptation_score = _adaptation_fields(detail, answers, plant, params)
     return RecommendationCard(
         plant=plant, score=score, reasons=reasons,
         image_key=content.image_key if content else _IMAGE_MAP.get(plant.id, "plant-default"), saved=saved,
@@ -1047,7 +1048,8 @@ def create_recommendations(data: QuestionnaireIn, user: User = Depends(current_u
     merged={**defaults,**answers}
     top = _apply_questionnaire(db, user.id, merged, with_detail=True)
     contents = _contents(db, [plant.id for _, plant, *_ in top])
-    return [_card(score, plant, reasons, False, contents.get(plant.id), detail, merged) for score, plant, reasons, detail in top]
+    params = _algorithm_parameters(db)
+    return [_card(score, plant, reasons, False, contents.get(plant.id), detail, merged, params) for score, plant, reasons, detail in top]
 
 
 @router.get("/me/recommendations", response_model=list[RecommendationCard])
@@ -1060,7 +1062,8 @@ def get_recommendations(user: User = Depends(current_user), db: Session = Depend
     saved = set(db.scalars(select(SavedRecommendation.species_id).where(SavedRecommendation.user_id == user.id)).all())
     ranked = _recommend_with_custom_questions(db, profile.answers, [by_id[i] for i in profile.result_species_ids if i in by_id], with_detail=True)
     contents = _contents(db, [plant.id for _, plant, *_ in ranked])
-    return [_card(score, plant, reasons, plant.id in saved, contents.get(plant.id), detail, profile.answers) for score, plant, reasons, detail in ranked]
+    params = _algorithm_parameters(db)
+    return [_card(score, plant, reasons, plant.id in saved, contents.get(plant.id), detail, profile.answers, params) for score, plant, reasons, detail in ranked]
 
 
 @router.post("/me/recommendations/{species_id}/save", response_model=RecommendationCard)
@@ -1098,8 +1101,9 @@ def saved_recommendations(user: User = Depends(current_user), db: Session = Depe
     items.sort(key=lambda item: (-item.created_at.timestamp(), -score_map.get(item.species_id, 60)))
     contents = _contents(db, [item.species_id for item in items])
     answers = profile.answers if profile else None
+    params = _algorithm_parameters(db)
     return [
-        _card(score_map.get(item.species_id, 95), item.species, ["根据你的测评选择并收藏"], True, contents.get(item.species_id), detail_map.get(item.species_id), answers)
+        _card(score_map.get(item.species_id, 95), item.species, ["根据你的测评选择并收藏"], True, contents.get(item.species_id), detail_map.get(item.species_id), answers, params)
         for item in items
     ]
 

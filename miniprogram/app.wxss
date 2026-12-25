@@ -210,4 +210,4 @@ page{
 .senior .gp-compare-info{font-size:30rpx!important}
 
 /* 住宅适配 */
-.senior .adapt-tag,.senior .adapt-note,.senior .residence-hint{font-size:28rpx!important}
+.senior .adapt-tag,.senior .adapt-note,.senior .adapt-score,.senior .residence-hint{font-size:28rpx!important}
