@@ -1,4 +1,5 @@
 ﻿from datetime import datetime, timedelta
+import json
 import time as _time
 import uuid
 from pathlib import Path
@@ -710,8 +711,6 @@ _LIGHT_RANGES = {
     "bright_light_to_sun": (3.5, 4),
 }
 _LIGHT_ANSWER_LEVEL = {"low": 1, "medium": 2, "bright": 3}
-_SUCCULENT_LIKE_IDS = {20, 21, 22, 23, 24}
-_FLOWERING_IDS = {16, 23, 24, 25, 29, 30}
 _HUMID_LOVING_FAMILIES = {"Nephrolepidaceae", "Pteridaceae", "Marantaceae"}
 _TEMPERATURE_ANSWER_VALUE = {"cool": 10, "normal": 16, "warm": 23}
 _EXPERIENCE_DIFFICULTY_SCORE = {
@@ -774,6 +773,26 @@ def _algorithm_parameters(db:Session|None=None):
     if not row:row=RecommendationAlgorithmConfig(id=1,parameters=_DEFAULT_ALGORITHM_PARAMETERS.copy());db.add(row);db.commit();db.refresh(row)
     return {**_DEFAULT_ALGORITHM_PARAMETERS,**(row.parameters or {})}
 
+
+def _plant_tags(plant: PlantSpecies) -> set[str]:
+    """读取植物标签集合；兼容 JSON 字符串或列表，解析失败返回空集合。"""
+    raw = getattr(plant, "plant_tags", None)
+    if raw is None:
+        return set()
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except Exception:
+            return set()
+    if isinstance(raw, (list, tuple, set)):
+        return {str(t) for t in raw}
+    return set()
+
+
+def _has_tag(plant: PlantSpecies, tag: str) -> bool:
+    return tag in _plant_tags(plant)
+
+
 def _score_plant(answers,plant,params,weights=None):
     weights=weights or {}; factor=lambda code:float(weights.get(code,.1))/.1
     if answers.get("has_pet",False) and not plant.pet_safe:return {"excluded":True,"exclude_reason":"家中有宠物，该植物不属于宠物安全植物"}
@@ -789,9 +808,10 @@ def _score_plant(answers,plant,params,weights=None):
     if answers.get("watering")=="forget":watering=params["watering_forget_drought"] if plant.water_interval_min_days>=10 else params["watering_forget_thirsty"] if getattr(plant,"water_interval_max_days",plant.water_interval_min_days)<=6 else 0
     elif answers.get("watering")=="frequent":watering=params["watering_frequent_drought"] if plant.family_name in ("Cactaceae","Crassulaceae") or plant.water_interval_min_days>=14 else params["watering_frequent_thirsty"] if getattr(plant,"water_interval_max_days",plant.water_interval_min_days)<=9 else 0
     add("watering","浇水习惯",watering,"浇水习惯与你匹配")
-    ventilation=params["ventilation_good_humid"] if plant.family_name in _HUMID_LOVING_FAMILIES and answers.get("ventilation")=="good" else params["ventilation_weak_humid"] if plant.family_name in _HUMID_LOVING_FAMILIES and answers.get("ventilation")=="weak" else 0;add("ventilation","通风情况",ventilation,"通风条件适合喜湿植物")
+    humid=plant.family_name in _HUMID_LOVING_FAMILIES or _has_tag(plant,"humid_loving")
+    ventilation=params["ventilation_good_humid"] if humid and answers.get("ventilation")=="good" else params["ventilation_weak_humid"] if humid and answers.get("ventilation")=="weak" else 0;add("ventilation","通风情况",ventilation,"通风条件适合喜湿植物")
     target=_TEMPERATURE_ANSWER_VALUE.get(answers.get("temperature"),16);add("temperature","环境温度",params["temperature_match"] if getattr(plant,"temperature_min",0)<=target<=getattr(plant,"temperature_max",99) else params["temperature_mismatch"])
-    succulent=plant.id in _SUCCULENT_LIKE_IDS;flowering=plant.id in _FLOWERING_IDS;pref=answers.get("preference","any")
+    succulent=_has_tag(plant,"succulent");flowering=_has_tag(plant,"flowering");pref=answers.get("preference","any")
     pv=params["preference_succulent_match"] if pref=="succulent" and succulent else params["preference_succulent_mismatch"] if pref=="succulent" else params["preference_flower_match"] if pref=="flower" and flowering else params["preference_flower_mismatch"] if pref=="flower" else params["preference_foliage_match"] if pref=="foliage" and not succulent and not flowering else params["preference_foliage_mismatch"] if pref=="foliage" else params["preference_any"]
     add("preference","植物偏好",pv,"符合你的植物类型偏好");add("room","摆放房间",0)
     raw=float(params["base_score"])+sum(i["weighted_score"] for i in items);final=int(round(max(params["minimum_score"],min(raw,params["maximum_score"]))))
@@ -1258,8 +1278,10 @@ def admin_questions(_: AdminUser=Depends(current_admin),db:Session=Depends(get_d
 @router.get("/admin/recommendation-parameters")
 def admin_recommendation_parameters(_:AdminUser=Depends(current_admin),db:Session=Depends(get_db)):
     p=_algorithm_parameters(db)
-    classified={plant.id:plant.common_name for plant in db.scalars(select(PlantSpecies).where(PlantSpecies.id.in_(_SUCCULENT_LIKE_IDS|_FLOWERING_IDS))).all()}
-    definitions={"light_answer_levels":_LIGHT_ANSWER_LEVEL,"plant_light_ranges":_LIGHT_RANGES,"unknown_light_default_range":[2,3],"temperature_answer_values":_TEMPERATURE_ANSWER_VALUE,"humid_families":sorted(_HUMID_LOVING_FAMILIES),"drought_families":["Cactaceae","Crassulaceae"],"succulent_plants":[{"id":i,"name":classified.get(i,"未知植物")} for i in sorted(_SUCCULENT_LIKE_IDS)],"flowering_plants":[{"id":i,"name":classified.get(i,"未知植物")} for i in sorted(_FLOWERING_IDS)],"score_parameter_range":[-50,50],"result_count_range":[1,10],"boundary_range":[0,100],"weight_baseline":0.1,"pet_filter":"用户选择有宠物且植物 pet_safe=false 时直接排除"}
+    plants=list(db.scalars(select(PlantSpecies).where(PlantSpecies.status=="published").order_by(PlantSpecies.id)).all())
+    succulent_plants=[{"id":x.id,"name":x.common_name} for x in plants if _has_tag(x,"succulent")]
+    flowering_plants=[{"id":x.id,"name":x.common_name} for x in plants if _has_tag(x,"flowering")]
+    definitions={"light_answer_levels":_LIGHT_ANSWER_LEVEL,"plant_light_ranges":_LIGHT_RANGES,"unknown_light_default_range":[2,3],"temperature_answer_values":_TEMPERATURE_ANSWER_VALUE,"humid_families":sorted(_HUMID_LOVING_FAMILIES),"drought_families":["Cactaceae","Crassulaceae"],"succulent_plants":succulent_plants,"flowering_plants":flowering_plants,"plant_categories":["foliage","flowering","succulent","fern","palm","vine","woody"],"plant_tags":["succulent","flowering","humid_loving","drought_tolerant","fern","vine","woody","palm","toxic"],"score_parameter_range":[-50,50],"result_count_range":[1,10],"boundary_range":[0,100],"weight_baseline":0.1,"pet_filter":"用户选择有宠物且植物 pet_safe=false 时直接排除"}
     return {"formula":"最终分数 = 限制在最低～最高分（基础分 + Σ[题目原始匹配分 × 题目权重 ÷ 0.1]）","parameters":p,"defaults":_DEFAULT_ALGORITHM_PARAMETERS,"definitions":definitions,"sections":[
       {"name":"宠物安全","code":"has_pet","type":"强制过滤","rules":[["有宠物且植物 pet_safe=false",None,"直接排除"],["通过安全过滤",0,"增加宠物友好理由"]]},
       {"name":"自然光照","code":"light","type":"区间匹配","rules":[["位于植物适宜光照范围",20],["与范围相差不超过1级",6],["其他情况",-10]],"mapping":_LIGHT_RANGES},
@@ -1269,7 +1291,7 @@ def admin_recommendation_parameters(_:AdminUser=Depends(current_admin),db:Sessio
       {"name":"浇水习惯","code":"watering","type":"条件匹配","rules":[["经常忘记且最短周期≥10天",10],["经常忘记且最长周期≤6天",-12],["经常浇水且为仙人掌/多肉或最短周期≥14天",-12],["经常浇水且最长周期≤9天",8],["定期检查或其他情况",0]]},
       {"name":"通风情况","code":"ventilation","type":"喜湿植物匹配","rules":[["喜湿植物且通风良好",8],["喜湿植物且通风较弱",-8],["其他情况",0]],"families":sorted(_HUMID_LOVING_FAMILIES)},
       {"name":"环境温度","code":"temperature","type":"区间匹配","rules":[["参考温度位于适宜范围",6],["不在适宜范围",-4]],"mapping":_TEMPERATURE_ANSWER_VALUE},
-      {"name":"植物偏好","code":"preference","type":"类型匹配","rules":[["多肉偏好匹配",20],["多肉偏好不匹配",-8],["开花偏好匹配",18],["开花偏好不匹配",-6],["观叶偏好匹配",12],["观叶偏好不匹配",-5],["没有偏好",3]],"succulent_ids":sorted(_SUCCULENT_LIKE_IDS),"flowering_ids":sorted(_FLOWERING_IDS)},
+      {"name":"植物偏好","code":"preference","type":"类型匹配","rules":[["多肉偏好匹配",20],["多肉偏好不匹配",-8],["开花偏好匹配",18],["开花偏好不匹配",-6],["观叶偏好匹配",12],["观叶偏好不匹配",-5],["没有偏好",3]],"succulent_plants":succulent_plants,"flowering_plants":flowering_plants},
       {"name":"摆放房间","code":"room","type":"暂不计分","rules":[["仅保存环境画像",0]]}
     ]}
 
@@ -1387,7 +1409,7 @@ def _admin_plant_out(species: PlantSpecies, card: PlantRecommendationCard | None
     return PlantAdminOut(**base, status=species.status, **card_values)
 
 
-# 精准选配新增字段的默认值与范围校验（A2）
+# 精准选配新增字段的默认值与范围校验（A2 8 个 + A3 plant_tags/plant_category）
 _PLANT_INNOVATION_DEFAULTS = {
     "wind_resistance": "medium",
     "growth_form": "herb",
@@ -1397,6 +1419,8 @@ _PLANT_INNOVATION_DEFAULTS = {
     "safety_level": "caution",
     "suitable_orientation": "",
     "max_floor_level": 3,
+    "plant_tags": [],
+    "plant_category": "foliage",
 }
 
 
@@ -1460,7 +1484,7 @@ def update_admin_plant(plant_id: int, data: PlantAdminIn, _: AdminUser = Depends
     species = db.get(PlantSpecies, plant_id)
     if not species: raise HTTPException(404, "植物不存在")
     values = data.model_dump(exclude_unset=True)
-    # 显式传 null 的 8 个新字段语义为「不修改」：pop 掉以保留数据库原值，
+    # 显式传 null 的新字段语义为「不修改」：pop 掉以保留数据库原值，
     # 避免 NOT NULL 列被打成 NULL 或把已配置数据回落成默认值。
     for k in list(values.keys()):
         if k in _PLANT_INNOVATION_DEFAULTS and values[k] is None:

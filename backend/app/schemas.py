@@ -53,6 +53,9 @@ class PlantOut(BaseModel):
     safety_level: str | None = None
     suitable_orientation: str | None = None
     max_floor_level: int | None = None
+    # A3 标签 + 分类（可选，向后兼容旧客户端）
+    plant_tags: list | None = None
+    plant_category: str | None = None
 
 
 class PlantAdminIn(BaseModel):
@@ -91,6 +94,9 @@ class PlantAdminIn(BaseModel):
     safety_level: str | None = Field(default="caution", pattern="^(safe|caution|restricted)$")
     suitable_orientation: str | None = Field(default="", max_length=64)
     max_floor_level: int | None = Field(default=3)
+    # A3 标签 + 分类（默认值，可省略）
+    plant_tags: list[str] | None = None
+    plant_category: str | None = Field(default="foliage", max_length=24)
 
 
 class PlantAdminOut(PlantAdminIn):

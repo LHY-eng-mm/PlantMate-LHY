@@ -41,6 +41,9 @@ class PlantSpecies(Base):
     safety_level: Mapped[str] = mapped_column(String(20), default="caution")
     suitable_orientation: Mapped[str] = mapped_column(String(64), default="")
     max_floor_level: Mapped[int] = mapped_column(Integer, default=3)
+    # 标签 + 分类（新增，见 database/migration_innovation_1b.sql）
+    plant_tags: Mapped[list] = mapped_column(JSON, default=list)
+    plant_category: Mapped[str] = mapped_column(String(24), default="foliage")
 
 
 class UserPlant(Base):
