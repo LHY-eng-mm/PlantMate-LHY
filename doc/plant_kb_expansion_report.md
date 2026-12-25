@@ -33,7 +33,7 @@
 | 其中 `draft`（受限） | **5**（夹竹桃/曼陀罗/铃兰/沙漠玫瑰/龙舌兰） |
 | `plant_recommendation_cards` 总数 | **97** |
 | 原 30 种 | `id` 1–30 |
-| 新 67 种 | `id` 33–101（`id` 31、32 为早前回滚遗留的空洞，不影响计数） |
+| 新 67 种 | `id` 33–101（97 行覆盖 `id` 1–101，含 4 个空洞：31、32、36、37，不影响计数） |
 | 图片资源 | `miniprogram/assets/plants/` 共 1.15MB、31 张（`plant-01`…`plant-30` + `plant-default`），**未新增图片** |
 
 ---
@@ -65,6 +65,35 @@
 | **S5** 仅 10 题旧答案 | 全 10 题、不带任何新增字段 | 白掌 82 / 波士顿蕨 82 / 常春藤 82 / 文竹 82 / 秋海棠 82 | 否（全为原 30） | 新字段缺省不报错，200 稳定 |
 
 **受限种出现次数**：夹竹桃 / 曼陀罗 / 铃兰 / 沙漠玫瑰 / 龙舌兰 在 S1–S5 全部结果为 **0 次**（依靠 `status='draft'` 被 published 池隔离，见 §6 口径）。
+
+### 5.1 完整答案快照（可由 POST /me/recommendations 复算）
+
+> 每组 `answers` 均为请求体 `{"answers": {…}}` 的完整内容；`has_pet` 用布尔值（接口同样接受 `"yes"/"no"`）。S1–S5 答案均已留存，可复现 §5 表的 Top5 与 `final_score`。
+
+**S1（新手/小空间/无宠/观叶）**
+```json
+{"room":"desk","light":"medium","direct_sun":"short","ventilation":"normal","experience":"beginner","care_time":"little","watering":"regular","has_pet":false,"temperature":"normal","preference":"foliage"}
+```
+
+**S2（有宠/明亮散射/开花偏好）**
+```json
+{"room":"living","light":"medium","direct_sun":"short","ventilation":"normal","experience":"some","care_time":"medium","watering":"regular","has_pet":true,"temperature":"normal","preference":"flower"}
+```
+
+**S3（有宠/多肉/少浇水）**
+```json
+{"room":"balcony","light":"bright","direct_sun":"long","ventilation":"good","experience":"some","care_time":"little","watering":"forget","has_pet":true,"temperature":"warm","preference":"succulent"}
+```
+
+**S4（10 核心题 + 5 个住宅字段，均以字符串传入）**
+```json
+{"room":"balcony","light":"bright","direct_sun":"long","ventilation":"good","experience":"some","care_time":"medium","watering":"regular","has_pet":false,"temperature":"warm","preference":"any","floor_level":"high","orientation":"south","wind_exposure":"strong","railing_safety":"open","garden_area_sqm":"2"}
+```
+
+**S5（仅 10 题旧答案，不带任何新增字段）**
+```json
+{"room":"living","light":"medium","direct_sun":"short","ventilation":"normal","experience":"some","care_time":"medium","watering":"regular","has_pet":false,"temperature":"normal","preference":"any"}
+```
 
 ---
 
@@ -161,7 +190,7 @@ a7d807e feat(innovation-1): 94 种植物目录幂等导入与知识库扩容(A1.
 
 ## 12. 答辩可用表述
 
-- 知识库覆盖 **92 种公开物种 / 94 种标准目录（含受限 5 种，总计 97 条目录）**。
+- 知识库为 **94 种标准目录（其中 2 条 restricted）+ 3 条既有受限草案 = 库内 97 条物种（92 published + 5 draft）**。
 - 每物种 **23 项属性**，其中含 **8 项生长与种植安全字段**（抗风等级、株型、成熟株高、根系、含盆土估重、种植安全等级、适宜朝向、最高楼层风环境）。
 - 推荐算法对 92 种做线性扫描，`/me/recommendations` 平均 **18.5ms / P95 19.2ms**，有宠场景 100% 过滤非宠物安全植物，受限种 0 误入。
 - 目录由 CSV + 幂等脚本驱动，**可持续扩容**（新增物种只需追加 CSV 行并复用既有 `plant-NN` 图片）。
