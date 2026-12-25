@@ -806,7 +806,10 @@ _DEFAULT_ALGORITHM_PARAMETERS={"base_score":40,"minimum_score":10,"maximum_score
  "watering_forget_drought":10,"watering_forget_thirsty":-12,"watering_frequent_drought":-12,"watering_frequent_thirsty":8,
  "ventilation_good_humid":8,"ventilation_weak_humid":-8,"temperature_match":6,"temperature_mismatch":-4,
  "preference_succulent_match":20,"preference_succulent_mismatch":-8,"preference_flower_match":18,"preference_flower_mismatch":-6,
- "preference_foliage_match":12,"preference_foliage_mismatch":-5,"preference_any":3}
+ "preference_foliage_match":12,"preference_foliage_mismatch":-5,"preference_any":3,
+ "floor_wind_low":2,"floor_wind_mid":4,"floor_wind_high":5,"wind_adj_weak":-1,"wind_adj_strong":1,
+ "wind_match":10,"wind_mismatch":-8,"orientation_match":8,"orientation_mismatch":-4,
+ "load_match":6,"open_railing_max_weight_kg":15}
 
 def _algorithm_parameters(db:Session|None=None):
     if not db:return _DEFAULT_ALGORITHM_PARAMETERS.copy()
@@ -834,9 +837,29 @@ def _has_tag(plant: PlantSpecies, tag: str) -> bool:
     return tag in _plant_tags(plant)
 
 
+def _env_value(answers, key):
+    """读取住宅环境答案，缺失/非法值回落到 _ENV_ANSWER_DEFAULTS（与 A3 兜底一致）。"""
+    v = answers.get(key)
+    return v if v in _ENV_FIELD_ENUMS[key] else _ENV_ANSWER_DEFAULTS[key]
+
+
+def _env_wind_level(answers, params):
+    """住宅风环境等级 = clamp(1,5, 楼层基准 + 风况修正)；默认 low+normal -> 2。"""
+    floor = _env_value(answers, "floor_level")
+    wind = _env_value(answers, "wind_exposure")
+    floor_base = params["floor_wind_low"] if floor == "low" else params["floor_wind_mid"] if floor == "mid" else params["floor_wind_high"]
+    wind_adj = params["wind_adj_weak"] if wind == "weak" else params["wind_adj_strong"] if wind == "strong" else 0
+    return int(max(1, min(5, float(floor_base) + float(wind_adj))))
+
+
 def _score_plant(answers,plant,params,weights=None):
     weights=weights or {}; base=float(weights.get("room",.1)); factor=lambda code:float(weights.get(code,base))/base
     if answers.get("has_pet",False) and not plant.pet_safe:return {"excluded":True,"exclude_reason":"家中有宠物，该植物不属于宠物安全植物"}
+    env=_env_wind_level(answers,params)
+    if plant.safety_level=="restricted":return {"excluded":True,"exclude_reason":"该植物属于受限物种（有毒/高风险），不建议家庭种植"}
+    if env>plant.max_floor_level:return {"excluded":True,"exclude_reason":f"该植物最高适用楼层风环境等级为 {plant.max_floor_level}，当前住宅风环境等级为 {env}"}
+    if env>=5 and plant.wind_resistance=="weak":return {"excluded":True,"exclude_reason":"高层/强风环境，该植物抗风性偏弱，有倾倒风险"}
+    if _env_value(answers,"railing_safety")=="open" and (plant.container_weight_kg or 0)>params["open_railing_max_weight_kg"]:return {"excluded":True,"exclude_reason":"开放护栏且盆栽估重较大，存在高空坠物风险"}
     items=[];reasons=[]
     def add(code,name,value,reason=None):
         weighted=float(value)*factor(code);items.append({"code":code,"name":name,"raw_score":value,"weight":weights.get(code,base),"weighted_score":round(weighted,2)});reason and value>0 and reasons.append(reason)
@@ -855,6 +878,17 @@ def _score_plant(answers,plant,params,weights=None):
     succulent=_has_tag(plant,"succulent");flowering=_has_tag(plant,"flowering");pref=answers.get("preference","any")
     pv=params["preference_succulent_match"] if pref=="succulent" and succulent else params["preference_succulent_mismatch"] if pref=="succulent" else params["preference_flower_match"] if pref=="flower" and flowering else params["preference_flower_mismatch"] if pref=="flower" else params["preference_foliage_match"] if pref=="foliage" and not succulent and not flowering else params["preference_foliage_mismatch"] if pref=="foliage" else params["preference_any"]
     add("preference","植物偏好",pv,"符合你的植物类型偏好");add("room","摆放房间",0)
+    wind_score=0
+    if env>=4:wind_score=params["wind_match"] if plant.wind_resistance=="strong" else params["wind_mismatch"] if plant.wind_resistance=="weak" else 0
+    elif env==3:
+        res={"strong":3,"medium":2,"weak":1}.get(plant.wind_resistance,2);wind_score=params["wind_match"] if res>=env-1 else params["wind_mismatch"]
+    add("wind_exposure","抗风适应",wind_score,"抗风性好，适合高层" if wind_score>0 else None)
+    orientation=_env_value(answers,"orientation");orientation_score=0
+    if orientation!="south":
+        suitable=set((plant.suitable_orientation or "").split(","));orientation_score=params["orientation_match"] if orientation in suitable else params["orientation_mismatch"]
+    add("orientation","朝向适应",orientation_score,"朝向匹配" if orientation_score>0 else None)
+    load_score=params["load_match"] if _env_value(answers,"railing_safety")=="fixed" and (plant.container_weight_kg or 0)>=params["open_railing_max_weight_kg"] else 0
+    add("railing_safety","护栏承重",load_score,"封闭护栏更稳当" if load_score>0 else None)
     raw=float(params["base_score"])+sum(i["weighted_score"] for i in items);final=int(round(max(params["minimum_score"],min(raw,params["maximum_score"]))))
     if answers.get("has_pet"):reasons.append("对猫狗更友好")
     return {"excluded":False,"base_score":params["base_score"],"items":items,"raw_total":round(raw,2),"final_score":final,"reasons":reasons[:3] or ["综合养护条件较为均衡"]}
@@ -1341,7 +1375,7 @@ def admin_recommendation_parameters(_:AdminUser=Depends(current_admin),db:Sessio
     flowering_plants=[{"id":x.id,"name":x.common_name} for x in plants if _has_tag(x,"flowering")]
     room_weight=db.scalar(select(QuestionnaireQuestion.weight).where(QuestionnaireQuestion.code=="room",QuestionnaireQuestion.enabled==True))
     base=float(room_weight) if room_weight is not None else _CORE_QUESTION_WEIGHT
-    definitions={"light_answer_levels":_LIGHT_ANSWER_LEVEL,"plant_light_ranges":_LIGHT_RANGES,"unknown_light_default_range":[2,3],"temperature_answer_values":_TEMPERATURE_ANSWER_VALUE,"humid_families":sorted(_HUMID_LOVING_FAMILIES),"drought_families":["Cactaceae","Crassulaceae"],"succulent_plants":succulent_plants,"flowering_plants":flowering_plants,"plant_categories":["foliage","flowering","succulent","fern","palm","vine","woody"],"plant_tags":["succulent","flowering","humid_loving","drought_tolerant","fern","vine","woody","palm","toxic"],"score_parameter_range":[-50,50],"result_count_range":[1,10],"boundary_range":[0,100],"weight_baseline":round(base,4),"pet_filter":"用户选择有宠物且植物 pet_safe=false 时直接排除"}
+    definitions={"light_answer_levels":_LIGHT_ANSWER_LEVEL,"plant_light_ranges":_LIGHT_RANGES,"unknown_light_default_range":[2,3],"temperature_answer_values":_TEMPERATURE_ANSWER_VALUE,"humid_families":sorted(_HUMID_LOVING_FAMILIES),"drought_families":["Cactaceae","Crassulaceae"],"succulent_plants":succulent_plants,"flowering_plants":flowering_plants,"plant_categories":["foliage","flowering","succulent","fern","palm","vine","woody"],"plant_tags":["succulent","flowering","humid_loving","drought_tolerant","fern","vine","woody","palm","toxic"],"score_parameter_range":[-50,50],"result_count_range":[1,10],"boundary_range":[0,100],"weight_baseline":round(base,4),"pet_filter":"用户选择有宠物且植物 pet_safe=false 时直接排除","wind_resistance_levels":{"strong":3,"medium":2,"weak":1}}
     return {"formula":f"最终分数 = 限制在最低～最高分（基础分 + Σ[题目原始匹配分 × 题目权重 ÷ {base:g}]）","parameters":p,"defaults":_DEFAULT_ALGORITHM_PARAMETERS,"definitions":definitions,"sections":[
       {"name":"宠物安全","code":"has_pet","type":"强制过滤","rules":[["有宠物且植物 pet_safe=false",None,"直接排除"],["通过安全过滤",0,"增加宠物友好理由"]]},
       {"name":"自然光照","code":"light","type":"区间匹配","rules":[["位于植物适宜光照范围",20],["与范围相差不超过1级",6],["其他情况",-10]],"mapping":_LIGHT_RANGES},
@@ -1352,7 +1386,16 @@ def admin_recommendation_parameters(_:AdminUser=Depends(current_admin),db:Sessio
       {"name":"通风情况","code":"ventilation","type":"喜湿植物匹配","rules":[["喜湿植物且通风良好",8],["喜湿植物且通风较弱",-8],["其他情况",0]],"families":sorted(_HUMID_LOVING_FAMILIES)},
       {"name":"环境温度","code":"temperature","type":"区间匹配","rules":[["参考温度位于适宜范围",6],["不在适宜范围",-4]],"mapping":_TEMPERATURE_ANSWER_VALUE},
       {"name":"植物偏好","code":"preference","type":"类型匹配","rules":[["多肉偏好匹配",20],["多肉偏好不匹配",-8],["开花偏好匹配",18],["开花偏好不匹配",-6],["观叶偏好匹配",12],["观叶偏好不匹配",-5],["没有偏好",3]],"succulent_plants":succulent_plants,"flowering_plants":flowering_plants},
-      {"name":"摆放房间","code":"room","type":"暂不计分","rules":[["仅保存环境画像",0]]}
+      {"name":"摆放房间","code":"room","type":"暂不计分","rules":[["仅保存环境画像",0]]},
+      {"name":"环境适应性与安全","code":"env","type":"硬过滤与加分","rules":[
+        ["受限物种 safety_level=restricted",None,"直接排除"],
+        ["住宅风环境等级 > 植物 max_floor_level",None,"直接排除"],
+        ["风环境等级≥5 且抗风=weak",None,"直接排除"],
+        ["开放护栏且盆栽估重 > 阈值",None,"直接排除"],
+        ["抗风适应（风环境等级≥3）",p["wind_match"],"strong 匹配加分 / weak 减分"],
+        ["朝向适应（非南向）",p["orientation_match"],"适宜朝向加分 / 不匹配减分"],
+        ["护栏承重（封闭护栏+重盆栽）",p["load_match"],"加分"]
+      ]}
     ]}
 
 def _validate_algorithm_parameters(data:dict):
@@ -1363,6 +1406,8 @@ def _validate_algorithm_parameters(data:dict):
                 if any(not isinstance(v,(int,float)) or v < -50 or v > 50 for v in row.values()):raise HTTPException(400,"经验难度分必须在 -50～50")
         elif key=="result_count":
             if not isinstance(value,(int,float)) or not 1<=int(value)<=10:raise HTTPException(400,"推荐数量必须在 1～10")
+        elif key=="open_railing_max_weight_kg":
+            if not isinstance(value,(int,float)) or not 0<=value<=50:raise HTTPException(400,"开放护栏承重阈值必须在 0～50 kg")
         elif key in ("base_score","minimum_score","maximum_score"):
             if not isinstance(value,(int,float)) or not 0<=value<=100:raise HTTPException(400,"基础分和分数边界必须在 0～100")
         elif not isinstance(value,(int,float)) or value < -50 or value > 50:raise HTTPException(400,f"参数 {key} 必须在 -50～50")
