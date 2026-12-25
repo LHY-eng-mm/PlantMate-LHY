@@ -6,6 +6,7 @@ const CODE_ICON: Record<string, string> = {
   room: 'home', light: 'sun', direct_sun: 'sun', ventilation: 'wind',
   experience: 'leaf', care_time: 'clock', watering: 'drop',
   has_pet: 'paw', temperature: 'thermometer', preference: 'sparkle',
+  floor_level: 'home', orientation: 'sun', wind_exposure: 'wind', railing_safety: 'shield',
 };
 
 const GROUP_LABELS = ['空间与光照', '养护习惯', '偏好与安全'];

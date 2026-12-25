@@ -732,14 +732,55 @@ _DEFAULT_QUESTIONS = [
     ("preference","🎨","你更喜欢哪类植物？","最后一点，选最让你心动的类型",[("foliage","清新观叶"),("flower","精致开花"),("succulent","可爱多肉"),("any","都可以")]),
 ]
 
+# 第四代住宅环境题（选择题；本步不参与评分，仅写入环境画像，供 A4 高层强风/护栏硬过滤使用）
+_ENVIRONMENT_QUESTIONS = [
+    ("floor_level","🏢","你住在第几层？","第四代住宅楼层影响风力与坠落风险",[("low","低楼层（1–6 层）"),("mid","中楼层（7–18 层）"),("high","高楼层（19 层以上）")]),
+    ("orientation","🧭","空中花园朝哪个方向？","朝向决定日照时长与强度",[("east","东"),("south","南"),("west","西"),("north","北")]),
+    ("wind_exposure","🌬️","阳台/花园风况如何？","高层与开阔位置风更猛",[("weak","较封闭、风小"),("normal","一般"),("strong","开阔、风大")]),
+    ("railing_safety","🛡️","护栏与承重情况？","关系到高空坠物与大型盆栽安全",[("fixed","封闭/固定护栏"),("normal","普通栏杆"),("open","开敞无护栏")]),
+]
+_ENV_FIELD_ENUMS = {
+    "floor_level": {"low", "mid", "high"},
+    "orientation": {"east", "south", "west", "north"},
+    "wind_exposure": {"weak", "normal", "strong"},
+    "railing_safety": {"fixed", "normal", "open"},
+}
+_ENV_QUESTION_CODES = set(_ENV_FIELD_ENUMS)
+# 写入 user_environment_answers 的全部字段（10 旧 + 5 新，均存在于 EnvironmentProfile 模型）
+_ENV_FIELDS = ("room", "light", "direct_sun", "ventilation", "experience",
+               "care_time", "watering", "has_pet", "temperature", "preference",
+               "floor_level", "orientation", "wind_exposure", "railing_safety", "garden_area_sqm")
+_CORE_QUESTION_WEIGHT = 0.08
+_ENV_QUESTION_WEIGHT = 0.05
+_ENV_ANSWER_DEFAULTS = {"floor_level": "low", "orientation": "south", "wind_exposure": "normal", "railing_safety": "normal"}
+
 def _ensure_questions(db: Session):
-    if db.scalar(select(QuestionnaireQuestion.id).limit(1)): return
-    for order,(code,icon,title,desc,options) in enumerate(_DEFAULT_QUESTIONS,1):
-        question=QuestionnaireQuestion(code=code,icon=icon,title=title,description=desc,weight=0.1,sort_order=order,enabled=True)
+    # 空库：初始化原 10 道核心题（旧题权重基线 0.08）
+    if not db.scalar(select(QuestionnaireQuestion.id).limit(1)):
+        for order,(code,icon,title,desc,options) in enumerate(_DEFAULT_QUESTIONS,1):
+            question=QuestionnaireQuestion(code=code,icon=icon,title=title,description=desc,weight=_CORE_QUESTION_WEIGHT,sort_order=order,enabled=True)
+            db.add(question); db.flush()
+            for index,(option_code,label) in enumerate(options,1):
+                db.add(QuestionnaireOption(question_id=question.id,code=option_code,label=label,sort_order=index,plant_scores={}))
+        db.commit()
+    # 按 code 幂等追加 4 道住宅环境题（sort_order 接续在核心题之后；重复调用不产生重复题目）
+    existing={q.code:q for q in db.scalars(select(QuestionnaireQuestion)).all()}
+    next_order=max((q.sort_order for q in existing.values()),default=0)
+    added=False
+    for code,icon,title,desc,options in _ENVIRONMENT_QUESTIONS:
+        if code in existing: continue
+        next_order+=1
+        question=QuestionnaireQuestion(code=code,icon=icon,title=title,description=desc,weight=_ENV_QUESTION_WEIGHT,sort_order=next_order,enabled=True)
         db.add(question); db.flush()
         for index,(option_code,label) in enumerate(options,1):
             db.add(QuestionnaireOption(question_id=question.id,code=option_code,label=label,sort_order=index,plant_scores={}))
-    db.commit()
+        added=True
+    if added:
+        # 首次接入住宅题时归一权重：核心 10 题 0.08、住宅 4 题 0.05，启用题权重合计恰为 1.0
+        for q in db.scalars(select(QuestionnaireQuestion)).all():
+            target=_ENV_QUESTION_WEIGHT if q.code in _ENV_QUESTION_CODES else _CORE_QUESTION_WEIGHT
+            if float(q.weight)!=target: q.weight=target
+        db.commit()
 
 def _question_payload(db: Session, question: QuestionnaireQuestion):
     options=list(db.scalars(select(QuestionnaireOption).where(QuestionnaireOption.question_id==question.id).order_by(QuestionnaireOption.sort_order)).all())
@@ -794,11 +835,11 @@ def _has_tag(plant: PlantSpecies, tag: str) -> bool:
 
 
 def _score_plant(answers,plant,params,weights=None):
-    weights=weights or {}; factor=lambda code:float(weights.get(code,.1))/.1
+    weights=weights or {}; base=float(weights.get("room",.1)); factor=lambda code:float(weights.get(code,base))/base
     if answers.get("has_pet",False) and not plant.pet_safe:return {"excluded":True,"exclude_reason":"家中有宠物，该植物不属于宠物安全植物"}
     items=[];reasons=[]
     def add(code,name,value,reason=None):
-        weighted=float(value)*factor(code);items.append({"code":code,"name":name,"raw_score":value,"weight":float(weights.get(code,.1)),"weighted_score":round(weighted,2)});reason and value>0 and reasons.append(reason)
+        weighted=float(value)*factor(code);items.append({"code":code,"name":name,"raw_score":value,"weight":weights.get(code,base),"weighted_score":round(weighted,2)});reason and value>0 and reasons.append(reason)
     low,high=_LIGHT_RANGES.get(plant.light_level,(2,3));level=_LIGHT_ANSWER_LEVEL.get(answers.get("light"),2)
     add("light","自然光照",params["light_exact"] if low<=level<=high else params["light_near"] if min(abs(level-low),abs(level-high))<=1 else params["light_mismatch"],"与你家的光照条件匹配")
     direct=params["direct_none_strong"] if answers.get("direct_sun")=="none" and low>=3 else params["direct_long_suitable"] if answers.get("direct_sun")=="long" and high>=3.5 else 0;add("direct_sun","直射阳光",direct,"适合有充足直射光的位置")
@@ -854,11 +895,28 @@ def _contents(db: Session, plant_ids: list[int]) -> dict[int, PlantRecommendatio
     return {row.species_id: row for row in rows}
 
 
+def _coerce_garden_area(value) -> int | None:
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+
+
 def _upsert_environment_profile(db: Session, user_id: int, answers: dict) -> None:
     profile = db.scalar(select(EnvironmentProfile).where(EnvironmentProfile.user_id == user_id))
-    fields = ("room", "light", "direct_sun", "ventilation", "experience",
-              "care_time", "watering", "has_pet", "temperature", "preference")
-    values = {k: answers[k] for k in fields}
+    values: dict = {}
+    for key in _ENV_FIELDS:
+        if key == "garden_area_sqm":
+            continue  # 可选数字输入，单独处理
+        if key in _ENV_FIELD_ENUMS:
+            raw = answers.get(key)
+            values[key] = raw if raw in _ENV_FIELD_ENUMS[key] else None
+        elif key in answers:
+            values[key] = answers[key]
+    # garden_area_sqm：以字符串提交，写库前转 int；非法/空置 None 且不阻断提交；未提交则不改动既有值
+    if "garden_area_sqm" in answers:
+        raw = answers.get("garden_area_sqm")
+        values["garden_area_sqm"] = _coerce_garden_area(raw) if raw not in (None, "") else None
     if profile:
         for k, v in values.items(): setattr(profile, k, v)
     else:
@@ -896,10 +954,10 @@ def recommendation_status(user: User = Depends(current_user), db: Session = Depe
 def create_recommendations(data: QuestionnaireIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     answers=data.answers or {k:v for k,v in data.model_dump(exclude={"answers"}).items() if v is not None}
     _ensure_questions(db)
-    required={q.code for q in db.scalars(select(QuestionnaireQuestion).where(QuestionnaireQuestion.enabled==True)).all()}
+    required={q.code for q in db.scalars(select(QuestionnaireQuestion).where(QuestionnaireQuestion.enabled==True)).all()}-_ENV_QUESTION_CODES
     if not required.issubset(answers):raise HTTPException(400,"请完成全部测评题目")
     if answers.get("has_pet") in ("yes","no"):answers["has_pet"]=answers["has_pet"]=="yes"
-    defaults={"room":"living","light":"medium","direct_sun":"short","ventilation":"normal","experience":"some","care_time":"medium","watering":"regular","has_pet":False,"temperature":"normal","preference":"any"}
+    defaults={"room":"living","light":"medium","direct_sun":"short","ventilation":"normal","experience":"some","care_time":"medium","watering":"regular","has_pet":False,"temperature":"normal","preference":"any",**_ENV_ANSWER_DEFAULTS}
     top = _apply_questionnaire(db, user.id, {**defaults,**answers})
     contents = _contents(db, [plant.id for _, plant, _ in top])
     return [_card(score, plant, reasons, False, contents.get(plant.id)) for score, plant, reasons in top]
@@ -968,7 +1026,7 @@ def get_environment(user: User = Depends(current_user), db: Session = Depends(ge
 def update_environment(data: QuestionnaireIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     answers=data.answers or {k:v for k,v in data.model_dump(exclude={"answers"}).items() if v is not None}
     if answers.get("has_pet") in ("yes","no"):answers["has_pet"]=answers["has_pet"]=="yes"
-    defaults={"room":"living","light":"medium","direct_sun":"short","ventilation":"normal","experience":"some","care_time":"medium","watering":"regular","has_pet":False,"temperature":"normal","preference":"any"}
+    defaults={"room":"living","light":"medium","direct_sun":"short","ventilation":"normal","experience":"some","care_time":"medium","watering":"regular","has_pet":False,"temperature":"normal","preference":"any",**_ENV_ANSWER_DEFAULTS}
     _apply_questionnaire(db, user.id, {**defaults,**answers})
     return db.scalar(select(EnvironmentProfile).where(EnvironmentProfile.user_id == user.id))
 
@@ -1281,8 +1339,10 @@ def admin_recommendation_parameters(_:AdminUser=Depends(current_admin),db:Sessio
     plants=list(db.scalars(select(PlantSpecies).where(PlantSpecies.status=="published").order_by(PlantSpecies.id)).all())
     succulent_plants=[{"id":x.id,"name":x.common_name} for x in plants if _has_tag(x,"succulent")]
     flowering_plants=[{"id":x.id,"name":x.common_name} for x in plants if _has_tag(x,"flowering")]
-    definitions={"light_answer_levels":_LIGHT_ANSWER_LEVEL,"plant_light_ranges":_LIGHT_RANGES,"unknown_light_default_range":[2,3],"temperature_answer_values":_TEMPERATURE_ANSWER_VALUE,"humid_families":sorted(_HUMID_LOVING_FAMILIES),"drought_families":["Cactaceae","Crassulaceae"],"succulent_plants":succulent_plants,"flowering_plants":flowering_plants,"plant_categories":["foliage","flowering","succulent","fern","palm","vine","woody"],"plant_tags":["succulent","flowering","humid_loving","drought_tolerant","fern","vine","woody","palm","toxic"],"score_parameter_range":[-50,50],"result_count_range":[1,10],"boundary_range":[0,100],"weight_baseline":0.1,"pet_filter":"用户选择有宠物且植物 pet_safe=false 时直接排除"}
-    return {"formula":"最终分数 = 限制在最低～最高分（基础分 + Σ[题目原始匹配分 × 题目权重 ÷ 0.1]）","parameters":p,"defaults":_DEFAULT_ALGORITHM_PARAMETERS,"definitions":definitions,"sections":[
+    room_weight=db.scalar(select(QuestionnaireQuestion.weight).where(QuestionnaireQuestion.code=="room",QuestionnaireQuestion.enabled==True))
+    base=float(room_weight) if room_weight is not None else _CORE_QUESTION_WEIGHT
+    definitions={"light_answer_levels":_LIGHT_ANSWER_LEVEL,"plant_light_ranges":_LIGHT_RANGES,"unknown_light_default_range":[2,3],"temperature_answer_values":_TEMPERATURE_ANSWER_VALUE,"humid_families":sorted(_HUMID_LOVING_FAMILIES),"drought_families":["Cactaceae","Crassulaceae"],"succulent_plants":succulent_plants,"flowering_plants":flowering_plants,"plant_categories":["foliage","flowering","succulent","fern","palm","vine","woody"],"plant_tags":["succulent","flowering","humid_loving","drought_tolerant","fern","vine","woody","palm","toxic"],"score_parameter_range":[-50,50],"result_count_range":[1,10],"boundary_range":[0,100],"weight_baseline":round(base,4),"pet_filter":"用户选择有宠物且植物 pet_safe=false 时直接排除"}
+    return {"formula":f"最终分数 = 限制在最低～最高分（基础分 + Σ[题目原始匹配分 × 题目权重 ÷ {base:g}]）","parameters":p,"defaults":_DEFAULT_ALGORITHM_PARAMETERS,"definitions":definitions,"sections":[
       {"name":"宠物安全","code":"has_pet","type":"强制过滤","rules":[["有宠物且植物 pet_safe=false",None,"直接排除"],["通过安全过滤",0,"增加宠物友好理由"]]},
       {"name":"自然光照","code":"light","type":"区间匹配","rules":[["位于植物适宜光照范围",20],["与范围相差不超过1级",6],["其他情况",-10]],"mapping":_LIGHT_RANGES},
       {"name":"直射阳光","code":"direct_sun","type":"条件匹配","rules":[["无直射光且植物最低光照要求≥3",-10],["直射4小时以上且植物最高适应值≥3.5",8],["其他情况",0]]},

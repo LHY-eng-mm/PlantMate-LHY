@@ -9,6 +9,7 @@ const CODE_ICON: Record<string, string> = {
   room: 'home', light: 'sun', direct_sun: 'sun', ventilation: 'wind',
   experience: 'leaf', care_time: 'clock', watering: 'drop',
   has_pet: 'paw', temperature: 'thermometer', preference: 'sparkle',
+  floor_level: 'home', orientation: 'sun', wind_exposure: 'wind', railing_safety: 'shield',
 };
 
 // 后端 EnvironmentProfileOut 字段名与题目 code 完全一致（has_pet 为 bool，需转 yes/no）
@@ -16,6 +17,8 @@ const ENV_FIELD_MAP: Record<string, string> = {
   room: 'room', light: 'light', direct_sun: 'direct_sun', ventilation: 'ventilation',
   experience: 'experience', care_time: 'care_time', watering: 'watering',
   has_pet: 'has_pet', temperature: 'temperature', preference: 'preference',
+  floor_level: 'floor_level', orientation: 'orientation', wind_exposure: 'wind_exposure',
+  railing_safety: 'railing_safety', garden_area_sqm: 'garden_area_sqm',
 };
 
 const STAGE_LABELS = ['空间环境', '养护习惯', '偏好与安全'];
