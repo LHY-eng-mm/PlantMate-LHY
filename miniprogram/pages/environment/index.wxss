@@ -5,6 +5,7 @@
 .profile-title{font-size:30rpx;font-weight:700;color:var(--pm-title);margin-bottom:20rpx}
 .summary-chips{display:flex;flex-wrap:wrap;gap:16rpx}
 .summary-chip{display:flex;align-items:center;height:48rpx;padding:0 20rpx;border-radius:999rpx;background:#FFFFFF;color:#1B5E40;font-size:26rpx}
+.residence-hint{margin-top:16rpx;font-size:24rpx;color:var(--pm-text-3)}
 
 /* 分组白卡 */
 .group-card{background:#FFFFFF;border-radius:24rpx;padding:8rpx 28rpx;margin-bottom:24rpx;box-shadow:var(--pm-shadow-card)}

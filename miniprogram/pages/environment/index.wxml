@@ -18,6 +18,7 @@
       <view class="summary-chips">
         <view class="summary-chip" wx:for="{{summary}}" wx:key="text">{{item.text}}</view>
       </view>
+      <view wx:if="{{hasResidence}}" class="residence-hint">已按楼层 / 朝向 / 风况参与推荐评估</view>
     </view>
 
     <view class="group-card" wx:for="{{groups}}" wx:for-item="group" wx:key="label">

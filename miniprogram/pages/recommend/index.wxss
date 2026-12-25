@@ -35,6 +35,12 @@
 .reason-text{flex:1;font-size:28rpx;color:var(--pm-text);line-height:1.6}
 .reason-more{font-size:26rpx;color:var(--pm-primary);margin-top:8rpx}
 
+.adapt-box{background:var(--pm-warning-bg);border-radius:20rpx;padding:20rpx;margin-top:20rpx}
+.adapt-tags{display:flex;flex-wrap:wrap;gap:12rpx;align-items:center}
+.adapt-tag{display:flex;align-items:center;height:44rpx;padding:0 16rpx;border-radius:999rpx;background:var(--pm-primary-soft);color:var(--pm-primary-deep);font-size:24rpx;font-weight:600}
+.adapt-score{display:flex;align-items:center;height:44rpx;padding:0 16rpx;border-radius:999rpx;background:var(--pm-primary-deep);color:#FFFFFF;font-size:24rpx;font-weight:700}
+.adapt-note{margin-top:12rpx;font-size:26rpx;color:var(--pm-warning);line-height:1.6}
+
 .key-bar{display:flex;background:#F4F8F5;border-radius:20rpx;height:112rpx;margin-top:24rpx}
 .key-item{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6rpx}
 .key-value{font-size:30rpx;font-weight:700;color:var(--pm-title)}

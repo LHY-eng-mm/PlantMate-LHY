@@ -42,6 +42,15 @@
       </view>
     </view>
 
+    <view class="detail-card" wx:if="{{card.adaptation_tags && card.adaptation_tags.length || card.safety_note}}">
+      <view class="section-title">住宅适配与安全</view>
+      <view class="adapt-tags" wx:if="{{card.adaptation_tags && card.adaptation_tags.length}}">
+        <view class="adapt-tag" wx:for="{{card.adaptation_tags}}" wx:for-item="tag" wx:key="*this">{{tag}}</view>
+        <view class="adapt-score" wx:if="{{card.adaptation_score !== null && card.adaptation_score !== undefined}}">适配 {{card.adaptation_score}}</view>
+      </view>
+      <view class="adapt-note" wx:if="{{card.safety_note}}">{{card.safety_note}}</view>
+    </view>
+
     <view class="detail-card">
       <view class="section-title">日常养护指南</view>
       <view class="care"><view class="care-icon"><pm-icon name="sun" tone="green" size="32"/></view><view class="care-body"><view class="care-title">光照</view><view class="care-text">{{card.care_details.light}}</view></view></view>

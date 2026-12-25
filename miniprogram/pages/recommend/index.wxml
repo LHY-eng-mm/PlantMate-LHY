@@ -51,6 +51,14 @@
                 <view wx:if="{{item.hasMoreReasons}}" class="reason-more" data-id="{{item.plant.id}}" bindtap="toggleReasons">{{item.reasonsOpen ? '收起' : '展开全部'}}</view>
               </view>
 
+              <view class="adapt-box" wx:if="{{item.adaptation_tags && item.adaptation_tags.length || item.safety_note}}">
+                <view class="adapt-tags" wx:if="{{item.adaptation_tags && item.adaptation_tags.length}}">
+                  <view class="adapt-tag" wx:for="{{item.adaptation_tags}}" wx:for-item="tag" wx:key="*this">{{tag}}</view>
+                  <view class="adapt-score" wx:if="{{item.adaptation_score !== null && item.adaptation_score !== undefined}}">适配 {{item.adaptation_score}}</view>
+                </view>
+                <view class="adapt-note" wx:if="{{item.safety_note}}">{{item.safety_note}}</view>
+              </view>
+
               <view class="key-bar">
                 <view class="key-item" wx:if="{{item.lightLabel}}">
                   <view class="key-value">{{item.lightLabel}}</view>

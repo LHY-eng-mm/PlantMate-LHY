@@ -93,7 +93,8 @@ Page({
       return { label, rows };
     }).filter((g) => g.rows.length);
 
-    this.setData({ status: 'done', summary, groups });
+    const hasResidence = !!(profile.floor_level || profile.orientation || profile.wind_exposure || profile.railing_safety);
+    this.setData({ status: 'done', summary, groups, hasResidence });
   },
 
   goQuiz() {

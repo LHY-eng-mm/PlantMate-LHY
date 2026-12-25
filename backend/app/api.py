@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from .core.config import get_settings
 from .core.database import SessionLocal, get_db
 from .core.security import create_token, verify_password
-from .dependencies import current_admin, current_user
+from .dependencies import current_admin, current_user, current_user_optional
 from .models import (AIConversation, AIConversationMessage, AdminUser, CareTask, EnvironmentProfile, NotificationSetting, PersonalizedCarePlan, PlantRecommendationCard,
                      PlantSpecies, QuestionnaireOption, QuestionnaireQuestion, RecommendationAlgorithmConfig, RecommendationProfile, SavedRecommendation, User, UserPlant)
 from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, EnvironmentProfileOut, NotificationSettingIn,
@@ -115,11 +115,18 @@ def plant_detail(plant_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/plants/{plant_id}/recommendation-card", response_model=RecommendationCard)
-def plant_recommendation_card(plant_id: int, db: Session = Depends(get_db)):
+def plant_recommendation_card(plant_id: int, user: User | None = Depends(current_user_optional), db: Session = Depends(get_db)):
     plant = db.get(PlantSpecies, plant_id)
     if not plant or plant.status != "published": raise HTTPException(404, "植物不存在")
     content = db.get(PlantRecommendationCard, plant_id)
-    return _card(90, plant, ["来自 PlantMate 植物知识库"], False, content)
+    detail = None; answers = None
+    if user:
+        profile = db.scalar(select(RecommendationProfile).where(RecommendationProfile.user_id == user.id))
+        if profile:
+            answers = profile.answers
+            weights = {q.code: float(q.weight) for q in db.scalars(select(QuestionnaireQuestion).where(QuestionnaireQuestion.enabled == True)).all()}
+            detail = _score_plant(answers, plant, _algorithm_parameters(db), weights)
+    return _card(90, plant, ["来自 PlantMate 植物知识库"], False, content, detail, answers)
 
 
 _IMAGE_MAP = {1: "pothos", 2: "spider", 5: "monstera", 8: "money-tree"}
@@ -893,17 +900,59 @@ def _score_plant(answers,plant,params,weights=None):
     if answers.get("has_pet"):reasons.append("对猫狗更友好")
     return {"excluded":False,"base_score":params["base_score"],"items":items,"raw_total":round(raw,2),"final_score":final,"reasons":reasons[:3] or ["综合养护条件较为均衡"]}
 
-def _recommend(answers:dict,plants:list[PlantSpecies],params=None,weights=None):
-    params=params or _algorithm_parameters();ranked=[]
+def _adaptation_fields(detail: dict, answers: dict, plant: PlantSpecies) -> tuple[list[str], str, int | None]:
+    """住宅适配标签/安全说明/适配分；默认答案三项 raw 全 0 时返回空（页面零变化）。"""
+    if detail.get("excluded"):
+        return [], f"按你当前住宅环境不建议摆放：{detail.get('exclude_reason','')}", None
+    raw: dict[str, int] = {}
+    for item in detail.get("items", []):
+        if item.get("code") in ("wind_exposure", "orientation", "railing_safety"):
+            raw[item["code"]] = item.get("raw_score", 0)
+    wind = raw.get("wind_exposure", 0); ori = raw.get("orientation", 0); rail = raw.get("railing_safety", 0)
+    if wind == 0 and ori == 0 and rail == 0:
+        return [], "", None
+    tags: list[str] = []
+    if wind > 0: tags.append("抗风适配")
+    elif wind < 0: tags.append("抗风偏弱")
+    if ori > 0:
+        d = {"east":"东","west":"西","north":"北"}.get(_env_value(answers, "orientation"), "")
+        tags.append(f"{d}向适宜" if d else "朝向适宜")
+    elif ori < 0:
+        tags.append("朝向不太适宜")
+    if rail > 0: tags.append("护栏承重适配")
+    tags = list(dict.fromkeys(tags))[:3]
+    total = wind + ori + rail
+    score = int(max(0, min(100, round(50 + total * 50 / 24))))
+    params = _algorithm_parameters(); env = _env_wind_level(answers, params)
+    notes: list[str] = []
+    if env >= 5: notes.append("高层/强风环境，建议靠内摆放并固定花盆")
+    elif env == 4: notes.append("中高楼层风环境，建议避风摆放并加固花盆")
+    if _env_value(answers, "railing_safety") == "open": notes.append("开放护栏，建议加装防护网并选用轻量花盆")
+    if plant.safety_level == "caution": notes.append("汁液或误食可能有刺激，接触后洗手、避免宠物啃食")
+    return tags, "；".join(notes), score
+
+
+def _recommend_detailed(answers: dict, plants: list[PlantSpecies], params=None, weights=None):
+    params = params or _algorithm_parameters(); ranked = []
     for plant in plants:
-        detail=_score_plant(answers,plant,params,weights)
-        if not detail["excluded"]:ranked.append((detail["final_score"],plant,detail["reasons"]))
-    ranked.sort(key=lambda item:(-item[0],item[1].id));return ranked[:int(params["result_count"])]
+        detail = _score_plant(answers, plant, params, weights)
+        if not detail["excluded"]:
+            ranked.append((detail["final_score"], plant, detail["reasons"], detail))
+    ranked.sort(key=lambda item: (-item[0], item[1].id))
+    return ranked[:int(params["result_count"])]
+
+
+def _recommend(answers:dict,plants:list[PlantSpecies],params=None,weights=None):
+    return [(s, p, r) for s, p, r, _ in _recommend_detailed(answers, plants, params, weights)]
 
 
 def _card(score: int, plant: PlantSpecies, reasons: list[str], saved: bool = False,
-          content: PlantRecommendationCard | None = None) -> RecommendationCard:
+          content: PlantRecommendationCard | None = None, detail: dict | None = None,
+          answers: dict | None = None) -> RecommendationCard:
     light = "放在明亮散射光处，避免夏季正午暴晒" if "bright" in plant.light_level else "可适应柔和散射光，避免长期完全阴暗"
+    adaptation_tags, safety_note, adaptation_score = [], "", None
+    if detail is not None and answers is not None:
+        adaptation_tags, safety_note, adaptation_score = _adaptation_fields(detail, answers, plant)
     return RecommendationCard(
         plant=plant, score=score, reasons=reasons,
         image_key=content.image_key if content else _IMAGE_MAP.get(plant.id, "plant-default"), saved=saved,
@@ -912,6 +961,7 @@ def _card(score: int, plant: PlantSpecies, reasons: list[str], saved: bool = Fal
         intro=content.intro if content else plant.care_summary,
         theme_code=content.theme_code if content else "forest",
         recommendation_stars=content.recommendation_stars if content else 4,
+        adaptation_tags=adaptation_tags, safety_note=safety_note, adaptation_score=adaptation_score,
         care_details={
             "light": content.light_care if content else light,
             "water": content.water_care if content else f"盆土表层干燥后浇透，通常每 {plant.water_interval_min_days}–{plant.water_interval_max_days} 天检查一次",
@@ -958,23 +1008,25 @@ def _upsert_environment_profile(db: Session, user_id: int, answers: dict) -> Non
     db.commit()
 
 
-def _apply_questionnaire(db: Session, user_id: int, answers: dict) -> list[tuple[int, PlantSpecies, list[str]]]:
-    ranked = _recommend_with_custom_questions(db, answers, list(db.scalars(select(PlantSpecies).where(PlantSpecies.status == "published")).all()))
+def _apply_questionnaire(db: Session, user_id: int, answers: dict, with_detail: bool = False):
+    ranked = _recommend_with_custom_questions(db, answers, list(db.scalars(select(PlantSpecies).where(PlantSpecies.status == "published")).all()), with_detail=with_detail)
     if not ranked:
         raise HTTPException(422, "当前条件下没有可推荐的植物，请调整答案")
     top = ranked[:int(_algorithm_parameters(db)["result_count"])]
     profile = db.scalar(select(RecommendationProfile).where(RecommendationProfile.user_id == user_id))
     if profile:
-        profile.answers = answers; profile.result_species_ids = [p.id for _, p, _ in top]
+        profile.answers = answers; profile.result_species_ids = [t[1].id for t in top]
     else:
-        db.add(RecommendationProfile(user_id=user_id, answers=answers, result_species_ids=[p.id for _, p, _ in top]))
+        db.add(RecommendationProfile(user_id=user_id, answers=answers, result_species_ids=[t[1].id for t in top]))
     _upsert_environment_profile(db, user_id, answers)
     db.commit()
     return top
 
-def _recommend_with_custom_questions(db:Session,answers:dict,plants:list[PlantSpecies]):
+def _recommend_with_custom_questions(db:Session,answers:dict,plants:list[PlantSpecies],with_detail:bool=False):
     weights={q.code:float(q.weight) for q in db.scalars(select(QuestionnaireQuestion).where(QuestionnaireQuestion.enabled==True)).all()}
-    return _recommend(answers,plants,_algorithm_parameters(db),weights)
+    ranked=_recommend_detailed(answers,plants,_algorithm_parameters(db),weights)
+    if with_detail:return ranked
+    return [(s,p,r) for s,p,r,_ in ranked]
 
 
 @router.get("/me/recommendations/status", response_model=RecommendationStatusOut)
@@ -992,9 +1044,10 @@ def create_recommendations(data: QuestionnaireIn, user: User = Depends(current_u
     if not required.issubset(answers):raise HTTPException(400,"请完成全部测评题目")
     if answers.get("has_pet") in ("yes","no"):answers["has_pet"]=answers["has_pet"]=="yes"
     defaults={"room":"living","light":"medium","direct_sun":"short","ventilation":"normal","experience":"some","care_time":"medium","watering":"regular","has_pet":False,"temperature":"normal","preference":"any",**_ENV_ANSWER_DEFAULTS}
-    top = _apply_questionnaire(db, user.id, {**defaults,**answers})
-    contents = _contents(db, [plant.id for _, plant, _ in top])
-    return [_card(score, plant, reasons, False, contents.get(plant.id)) for score, plant, reasons in top]
+    merged={**defaults,**answers}
+    top = _apply_questionnaire(db, user.id, merged, with_detail=True)
+    contents = _contents(db, [plant.id for _, plant, *_ in top])
+    return [_card(score, plant, reasons, False, contents.get(plant.id), detail, merged) for score, plant, reasons, detail in top]
 
 
 @router.get("/me/recommendations", response_model=list[RecommendationCard])
@@ -1005,9 +1058,9 @@ def get_recommendations(user: User = Depends(current_user), db: Session = Depend
     plants_data = list(db.scalars(select(PlantSpecies).where(PlantSpecies.id.in_(profile.result_species_ids))).all())
     by_id = {p.id: p for p in plants_data}
     saved = set(db.scalars(select(SavedRecommendation.species_id).where(SavedRecommendation.user_id == user.id)).all())
-    ranked = _recommend_with_custom_questions(db, profile.answers, [by_id[i] for i in profile.result_species_ids if i in by_id])
-    contents = _contents(db, [plant.id for _, plant, _ in ranked])
-    return [_card(score, plant, reasons, plant.id in saved, contents.get(plant.id)) for score, plant, reasons in ranked]
+    ranked = _recommend_with_custom_questions(db, profile.answers, [by_id[i] for i in profile.result_species_ids if i in by_id], with_detail=True)
+    contents = _contents(db, [plant.id for _, plant, *_ in ranked])
+    return [_card(score, plant, reasons, plant.id in saved, contents.get(plant.id), detail, profile.answers) for score, plant, reasons, detail in ranked]
 
 
 @router.post("/me/recommendations/{species_id}/save", response_model=RecommendationCard)
@@ -1038,13 +1091,15 @@ def saved_recommendations(user: User = Depends(current_user), db: Session = Depe
         return []
     profile = db.scalar(select(RecommendationProfile).where(RecommendationProfile.user_id == user.id))
     score_map: dict[int, int] = {}
+    detail_map: dict[int, dict] = {}
     if profile:
-        for score, plant, _ in _recommend_with_custom_questions(db, profile.answers, [item.species for item in items]):
-            score_map[plant.id] = score
+        for score, plant, _, detail in _recommend_with_custom_questions(db, profile.answers, [item.species for item in items], with_detail=True):
+            score_map[plant.id] = score; detail_map[plant.id] = detail
     items.sort(key=lambda item: (-item.created_at.timestamp(), -score_map.get(item.species_id, 60)))
     contents = _contents(db, [item.species_id for item in items])
+    answers = profile.answers if profile else None
     return [
-        _card(score_map.get(item.species_id, 95), item.species, ["根据你的测评选择并收藏"], True, contents.get(item.species_id))
+        _card(score_map.get(item.species_id, 95), item.species, ["根据你的测评选择并收藏"], True, contents.get(item.species_id), detail_map.get(item.species_id), answers)
         for item in items
     ]
 

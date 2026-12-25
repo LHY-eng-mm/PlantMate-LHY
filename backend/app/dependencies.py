@@ -19,6 +19,14 @@ def current_user(authorization: str | None = Header(None), db: Session = Depends
     return user
 
 
+def current_user_optional(authorization: str | None = Header(None), db: Session = Depends(get_db)) -> User | None:
+    try: user_id = int(decode_token(_bearer(authorization), "user"))
+    except (ValueError, HTTPException): return None
+    user = db.get(User, user_id)
+    if not user or user.status != "active": return None
+    return user
+
+
 def current_admin(authorization: str | None = Header(None), db: Session = Depends(get_db)) -> AdminUser:
     try: admin_id = int(decode_token(_bearer(authorization), "admin"))
     except ValueError: raise HTTPException(401, "管理员登录已失效")

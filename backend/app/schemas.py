@@ -261,6 +261,9 @@ class RecommendationCard(BaseModel):
     intro: str = ""
     theme_code: str = "forest"
     recommendation_stars: int = 4
+    adaptation_tags: list[str] = []
+    safety_note: str = ""
+    adaptation_score: int | None = None
 
 
 class RecommendationStatusOut(BaseModel):
