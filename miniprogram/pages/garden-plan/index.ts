@@ -12,11 +12,55 @@ function groupLayers(plants: any[]) {
 }
 
 function decorate(plan: GardenPlan) {
+  const plants = (plan.plants || []).map((p: any) => {
+    const priceText = (p.unitPrice !== undefined && p.unitPrice !== null && p.subtotal !== undefined && p.subtotal !== null)
+      ? `¥${p.unitPrice}/株 · 小计 ¥${p.subtotal}`
+      : '';
+    return { ...p, priceText };
+  });
+
+  const SCORE_META: Array<{ key: string; label: string }> = [
+    { key: 'landscape', label: '景观' },
+    { key: 'cost', label: '成本' },
+    { key: 'difficulty', label: '难度' },
+    { key: 'adaptation', label: '适配' },
+    { key: 'pairing', label: '搭配' },
+  ];
+  const sb: any = (plan as any).scoreBreakdown;
+  const scoreItems = sb ? SCORE_META.map((m) => ({ key: m.key, label: m.label, value: sb[m.key] })) : [];
+  const scoreText = scoreItems.length ? scoreItems.map((s) => `${s.label} ${s.value}`).join(' · ') : '';
+
+  const pairWarnings: string[] = (plan as any).pairWarnings || [];
+
+  const budgetAmounts: any = (plan as any).budgetAmounts || null;
+  const amountItems = budgetAmounts
+    ? [
+        { label: '植物', value: formatAmount(budgetAmounts.plant) },
+        { label: '花盆', value: formatAmount(budgetAmounts.pot) },
+        { label: '基质', value: formatAmount(budgetAmounts.soil) },
+        { label: '安装', value: formatAmount(budgetAmounts.install) },
+      ]
+    : [];
+
+  const layout: any = (plan as any).layout || null;
+  const layoutText = layout ? `${layout.cols} 列 × ${layout.rows} 行 · ${layout.cells ? layout.cells.length : 0} 个种植位` : '';
+
   return {
     ...plan,
-    layers: groupLayers(plan.plants),
+    layers: groupLayers(plants),
     petSafeText: plan.petSafe ? '宠物友好' : '部分需远离宠物',
+    scoreItems,
+    scoreText,
+    pairWarnings,
+    budgetAmounts,
+    amountItems,
+    layoutText,
   };
+}
+
+function formatAmount(v: number | null | undefined): string {
+  if (v === null || v === undefined) return '';
+  return '¥' + String(Number(v.toFixed ? v.toFixed(2) : v)).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1');
 }
 
 const POSTER_W = 750;
@@ -182,18 +226,44 @@ Page({
     senior: false,
     generating: false,
     generatingId: '',
+    offline: false,
+    loading: false,
   },
 
   computeTimer: 0 as any,
+  requestSeq: 0,
 
   onLoad() {
     applySenior(this);
     this.compute();
   },
 
-  compute() {
-    const plans = computePlans(this.data.budget, this.data.level).map(decorate);
-    this.setData({ plans });
+  async compute() {
+    const seq = (this.requestSeq = (this.requestSeq || 0) + 1);
+    if (seq === this.requestSeq) this.setData({ loading: true });
+
+    let plans: any[];
+    let offline = false;
+
+    if (!hasToken()) {
+      plans = computePlans(this.data.budget, this.data.level).map(decorate);
+      offline = true;
+    } else {
+      try {
+        const res: any = await request<any>('/me/garden-plans/generate', 'POST', {
+          budget: this.data.budget,
+          level: this.data.level,
+        });
+        plans = (res.plans || []).map(decorate);
+        offline = false;
+      } catch (err) {
+        plans = computePlans(this.data.budget, this.data.level).map(decorate);
+        offline = true;
+      }
+    }
+
+    if (this.requestSeq !== seq) return; // 竞态：非最新请求直接丢弃
+    this.setData({ plans, offline, loading: false });
   },
 
   onBudgetChange(e: any) {
@@ -210,6 +280,11 @@ Page({
   debounceCompute() {
     if (this.computeTimer) clearTimeout(this.computeTimer);
     this.computeTimer = setTimeout(() => this.compute(), 300);
+  },
+
+  onUnload() {
+    if (this.computeTimer) clearTimeout(this.computeTimer);
+    this.requestSeq = (this.requestSeq || 0) + 1;
   },
 
   toggleCompare(e: any) {

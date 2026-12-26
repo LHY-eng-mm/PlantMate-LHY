@@ -2,6 +2,9 @@
   <view class="gp-title">为你规划空中花园</view>
   <view class="gp-sub">按预算与景观层次生成 3 套组合方案，数据为预估</view>
 
+  <view wx:if="{{offline}}" class="gp-offline-banner">当前为离线预览方案，连接恢复后会自动更新</view>
+  <view wx:if="{{loading && !plans.length}}" class="gp-loading">正在生成方案…</view>
+
   <view class="gp-card gp-sliders">
     <view class="gp-slider-row">
       <view class="gp-slider-label">预算</view>
@@ -56,6 +59,20 @@
           <text class="gp-legend-item"><text class="gp-legend-dot" style="background:#8A9791"></text>安装 {{item.budget.install}}%</text>
         </view>
 
+        <view wx:if="{{item.scoreItems.length}}" class="gp-scores">
+          <view class="gp-scores-title">目标得分</view>
+          <view class="gp-score-row">
+            <view class="gp-score" wx:for="{{item.scoreItems}}" wx:for-item="s" wx:key="key">
+              <view class="gp-score-v">{{s.value}}</view>
+              <view class="gp-score-l">{{s.label}}</view>
+            </view>
+          </view>
+        </view>
+        <view wx:if="{{item.layoutText}}" class="gp-layout-text">空间布局：{{item.layoutText}}</view>
+        <view wx:if="{{item.pairWarnings.length}}" class="gp-warnings">
+          <view class="gp-warning" wx:for="{{item.pairWarnings}}" wx:for-item="w" wx:key="*this">{{w}}</view>
+        </view>
+
         <view class="gp-card-actions">
           <view class="gp-compare-btn {{comparing.indexOf(item.id)>=0?'active':''}}" data-id="{{item.id}}" bindtap="toggleCompare">{{comparing.indexOf(item.id)>=0?'已选对比':'加入对比'}}</view>
           <view class="gp-list-btn" data-id="{{item.id}}" bindtap="toggleList">查看清单</view>
@@ -88,7 +105,15 @@
             <view class="gp-list-info">
               <view class="gp-list-name">{{p.name}}</view>
               <view class="gp-list-meta">{{p.layer}} · {{p.count}} 株{{p.petSafe?' · 宠物友好':''}}</view>
+              <view wx:if="{{p.priceText}}" class="gp-list-price">{{p.priceText}}</view>
             </view>
+          </view>
+        </view>
+        <view wx:if="{{listPlan.amountItems.length}}" class="gp-amounts">
+          <view class="gp-amount-title">费用明细</view>
+          <view class="gp-amount-row" wx:for="{{listPlan.amountItems}}" wx:for-item="a" wx:key="label">
+            <view class="gp-amount-label">{{a.label}}</view>
+            <view class="gp-amount-value">{{a.value}}</view>
           </view>
         </view>
       </scroll-view>
@@ -136,6 +161,11 @@
             <view class="gp-cmp-label">预算构成</view>
             <view class="gp-cmp-cell">植物 {{comparePlans[0].budget.plant}}% · 花盆 {{comparePlans[0].budget.pot}}% · 基质 {{comparePlans[0].budget.soil}}% · 安装 {{comparePlans[0].budget.install}}%</view>
             <view class="gp-cmp-cell">植物 {{comparePlans[1].budget.plant}}% · 花盆 {{comparePlans[1].budget.pot}}% · 基质 {{comparePlans[1].budget.soil}}% · 安装 {{comparePlans[1].budget.install}}%</view>
+          </view>
+          <view class="gp-cmp-row" wx:if="{{comparePlans[0].scoreText && comparePlans[1].scoreText}}">
+            <view class="gp-cmp-label">目标得分</view>
+            <view class="gp-cmp-cell">{{comparePlans[0].scoreText}}</view>
+            <view class="gp-cmp-cell">{{comparePlans[1].scoreText}}</view>
           </view>
         </view>
       </scroll-view>

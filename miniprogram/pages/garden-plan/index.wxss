@@ -80,3 +80,38 @@
 .gp-cmp-cell{flex:1;min-width:0;font-size:26rpx;color:var(--pm-text);text-align:center}
 .gp-cmp-head .gp-cmp-cell{font-weight:700;color:var(--pm-title)}
 .gp-cmp-cell.strong{font-weight:800;color:var(--pm-title)}
+
+/* ===== B4 新增：离线提示 / 加载 / 目标得分 / 布局摘要 / 搭配提示 / 费用明细 ===== */
+.gp-offline-banner{display:flex;align-items:center;justify-content:center;min-height:72rpx;background:var(--pm-warning-bg);color:var(--pm-warning);font-size:26rpx;border-radius:16rpx;margin-bottom:20rpx;padding:12rpx 20rpx;box-sizing:border-box;line-height:1.5}
+.gp-loading{display:flex;align-items:center;justify-content:center;height:200rpx;font-size:28rpx;color:var(--pm-text-3)}
+
+.gp-scores{margin-top:20rpx;padding:20rpx;background:#F4F8F5;border-radius:16rpx}
+.gp-scores-title{font-size:26rpx;font-weight:700;color:var(--pm-title);margin-bottom:14rpx}
+.gp-score-row{display:flex;flex-wrap:wrap}
+.gp-score{flex:1;min-width:90rpx;display:flex;flex-direction:column;align-items:center;padding:8rpx 0}
+.gp-score-v{font-size:30rpx;font-weight:800;color:var(--pm-primary-deep)}
+.gp-score-l{font-size:22rpx;color:var(--pm-text-3);margin-top:2rpx}
+
+.gp-layout-text{margin-top:16rpx;font-size:24rpx;color:var(--pm-text-2);line-height:1.5}
+
+.gp-warnings{margin-top:16rpx}
+.gp-warning{font-size:24rpx;color:var(--pm-warning);background:var(--pm-warning-bg);border-radius:12rpx;padding:12rpx 16rpx;line-height:1.5;margin-bottom:8rpx}
+
+.gp-list-price{font-size:24rpx;color:var(--pm-primary-deep);margin-top:4rpx}
+.gp-amounts{margin-top:20rpx;padding:20rpx;background:#F4F8F5;border-radius:16rpx}
+.gp-amount-title{font-size:26rpx;font-weight:700;color:var(--pm-title);margin-bottom:12rpx}
+.gp-amount-row{display:flex;align-items:center;justify-content:space-between;min-height:52rpx}
+.gp-amount-label{font-size:26rpx;color:var(--pm-text-2)}
+.gp-amount-value{font-size:26rpx;font-weight:700;color:var(--pm-text)}
+
+/* 大字模式适配（限定本页） */
+.page.senior .gp-offline-banner{font-size:30rpx!important;line-height:1.6!important}
+.page.senior .gp-loading{font-size:32rpx!important}
+.page.senior .gp-scores-title{font-size:30rpx!important}
+.page.senior .gp-score-v{font-size:34rpx!important}
+.page.senior .gp-score-l{font-size:26rpx!important}
+.page.senior .gp-layout-text{font-size:28rpx!important}
+.page.senior .gp-warning{font-size:28rpx!important;line-height:1.6!important}
+.page.senior .gp-list-price{font-size:28rpx!important}
+.page.senior .gp-amount-title{font-size:30rpx!important}
+.page.senior .gp-amount-label,.page.senior .gp-amount-value{font-size:28rpx!important}
