@@ -343,6 +343,13 @@ class GardenBudgetOut(BaseModel):
     install: int
 
 
+class GardenBudgetAmountOut(BaseModel):
+    plant: float
+    pot: float
+    soil: float
+    install: float
+
+
 class GardenPlantItemOut(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
     species_id: int = Field(alias="speciesId")
@@ -375,6 +382,7 @@ class GardenPlanOut(BaseModel):
     pet_safe: bool = Field(alias="petSafe")
     plants: list[GardenPlantItemOut]
     budget: GardenBudgetOut
+    budget_amounts: GardenBudgetAmountOut | None = Field(default=None, alias="budgetAmounts")
     score_breakdown: dict | None = Field(default=None, alias="scoreBreakdown")
     pair_warnings: list = Field(default_factory=list, alias="pairWarnings")
     layout: dict | None = None

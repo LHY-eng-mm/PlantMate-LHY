@@ -13,8 +13,8 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.app.models import (GardenPlanItem, GardenPlanScheme, PlantRecommendationCard, PlantSpecies)
-from backend.app.schemas import (GardenBudgetOut, GardenPlanGenerateOut, GardenPlantItemOut,
+from backend.app.models import (EnvironmentProfile, GardenPlanItem, GardenPlanScheme, PlantRecommendationCard, PlantSpecies)
+from backend.app.schemas import (GardenBudgetAmountOut, GardenBudgetOut, GardenPlanGenerateOut, GardenPlantItemOut,
                                  GardenPlanOut, GardenPlanSummaryOut)
 
 # 基准物种 species_id（published 池，取自 plant_species.id，勿按中文名模糊查）
@@ -196,13 +196,22 @@ def persist_batch(db: Session, user_id: int, budget: int, level: int, plans: lis
 
 def find_recent_batch(db: Session, user_id: int, budget: int, level: int) -> str | None:
     since = datetime.now() - timedelta(minutes=REUSE_WINDOW_MINUTES)
-    return db.scalar(
+    batch_id = db.scalar(
         select(GardenPlanScheme.batch_id)
         .where(GardenPlanScheme.user_id == user_id, GardenPlanScheme.budget_limit == budget,
                GardenPlanScheme.landscape_level == level, GardenPlanScheme.created_at >= since)
         .order_by(GardenPlanScheme.created_at.desc(), GardenPlanScheme.id.desc())
         .limit(1)
     )
+    if not batch_id:
+        return None
+    # 环境失效：用户改过住宅环境/宠物答案后，同预算+层级必须重新生成
+    profile = db.scalar(select(EnvironmentProfile).where(EnvironmentProfile.user_id == user_id))
+    if profile is not None:
+        first_created = db.scalar(select(GardenPlanScheme.created_at).where(GardenPlanScheme.batch_id == batch_id).order_by(GardenPlanScheme.id).limit(1))
+        if first_created is not None and profile.updated_at is not None and first_created < profile.updated_at:
+            return None
+    return batch_id
 
 
 def _scheme_to_plan(db: Session, scheme: GardenPlanScheme) -> GardenPlanOut:
@@ -217,7 +226,29 @@ def _scheme_to_plan(db: Session, scheme: GardenPlanScheme) -> GardenPlanOut:
         layer=it.layer or "",
         count=it.count,
         pet_safe=bool(species[it.species_id].pet_safe),
+        zone=it.zone,
+        grid_x=it.grid_x,
+        grid_y=it.grid_y,
+        unit_price=float(it.unit_price) if it.unit_price is not None else None,
+        subtotal=float(it.subtotal) if it.subtotal is not None else None,
+        pair_note=it.pair_note,
     ) for it in items]
+    # 组装 layout（由 items 读取 + 环境画像定 cols，不落库）
+    layout = None
+    if any(it.grid_x is not None or it.grid_y is not None for it in items):
+        profile = db.scalar(select(EnvironmentProfile).where(EnvironmentProfile.user_id == scheme.user_id))
+        area = profile.garden_area_sqm if profile else None
+        # 面积优先；旧方案若已存在 x=3 的单元格，则不能被后续缩小面积误判回 3 列导致越界
+        max_x = max((it.grid_x for it in items if it.grid_x is not None), default=0)
+        cols = 4 if ((area is not None and area >= 3) or max_x >= 3) else 3
+        cells = [{"speciesId": it.species_id, "name": species[it.species_id].common_name,
+                  "image": f"/assets/plants/{_image_key(it.species_id, contents)}.jpg", "layer": it.layer or "",
+                  "zone": it.zone, "gridX": it.grid_x, "gridY": it.grid_y, "count": it.count} for it in items]
+        layout = {"cols": cols, "rows": 3, "cells": cells}
+    # budget_breakdown：4 个百分比喂 GardenBudgetOut，amounts 喂 budget_amounts
+    breakdown = scheme.budget_breakdown or {}
+    amounts = breakdown.get("amounts") if isinstance(breakdown, dict) else None
+    budget_amounts = GardenBudgetAmountOut(**(amounts)) if amounts else None
     return GardenPlanOut(
         id=scheme.tier,
         scheme_id=scheme.id,
@@ -231,10 +262,11 @@ def _scheme_to_plan(db: Session, scheme: GardenPlanScheme) -> GardenPlanOut:
         difficulty=scheme.difficulty or "",
         pet_safe=bool(scheme.pet_safe),
         plants=plants,
-        budget=GardenBudgetOut(**(scheme.budget_breakdown or {})),
-        score_breakdown=None,
-        pair_warnings=[],
-        layout=None,
+        budget=GardenBudgetOut(**{k: breakdown.get(k, 0) for k in ("plant", "pot", "soil", "install")}),
+        budget_amounts=budget_amounts,
+        score_breakdown=scheme.score_breakdown,
+        pair_warnings=scheme.pair_warnings or [],
+        layout=layout,
     )
 
 
@@ -271,12 +303,13 @@ def list_summaries(db: Session, user_id: int, limit: int) -> list[GardenPlanSumm
 
 
 def generate(db: Session, user_id: int, budget: int, level: int) -> GardenPlanGenerateOut:
+    from backend.app.services import garden_optimizer
+
     batch_id = find_recent_batch(db, user_id, budget, level)
     reused = batch_id is not None
     if not batch_id:
-        plans = compute_plans(budget, level)
-        enriched = enrich_plans(db, plans)
-        batch_id = persist_batch(db, user_id, budget, level, enriched)
+        results = garden_optimizer.generate_all(db, user_id, budget, level)
+        batch_id = garden_optimizer.persist_optimized(db, user_id, budget, level, results)
     plan_outs = load_batch_plans(db, batch_id)
     created = db.scalar(select(GardenPlanScheme.created_at).where(GardenPlanScheme.batch_id == batch_id).order_by(GardenPlanScheme.id).limit(1))
     return GardenPlanGenerateOut(

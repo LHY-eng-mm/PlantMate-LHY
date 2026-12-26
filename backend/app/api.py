@@ -1011,6 +1011,7 @@ def _upsert_environment_profile(db: Session, user_id: int, answers: dict) -> Non
         values["garden_area_sqm"] = _coerce_garden_area(raw) if raw not in (None, "") else None
     if profile:
         for k, v in values.items(): setattr(profile, k, v)
+        profile.updated_at = datetime.now()  # 显式刷新，确保 B3 环境失效判定可用
     else:
         db.add(EnvironmentProfile(user_id=user_id, **values))
     db.commit()
