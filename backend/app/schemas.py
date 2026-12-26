@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
@@ -421,3 +422,48 @@ class GardenPlanSummaryOut(BaseModel):
     difficulty: str
     pet_safe: bool = Field(alias="petSafe")
     created_at: datetime = Field(alias="createdAt")
+
+
+class PlantCostOut(BaseModel):
+    species_id: int
+    common_name: str
+    plant_category: str | None = None
+    seedling_price: float | None = None
+    pot_price: float | None = None
+    soil_price: float | None = None
+    install_price: float | None = None
+    currency: str | None = None
+    updated_at: datetime | None = None
+
+
+class PlantCostIn(BaseModel):
+    seedling_price: Decimal
+    pot_price: Decimal
+    soil_price: Decimal
+    install_price: Decimal
+
+
+class PlantPairRuleOut(BaseModel):
+    id: int
+    species_a_id: int
+    species_a_name: str
+    species_b_id: int
+    species_b_name: str
+    relation: str
+    reason: str
+    score_delta: int
+    updated_at: datetime | None = None
+
+
+class PlantPairRuleIn(BaseModel):
+    species_a_id: int
+    species_b_id: int
+    relation: str
+    reason: str = Field(max_length=255)
+    score_delta: int | None = None
+
+
+class PlantPairRuleUpdateIn(BaseModel):
+    relation: str | None = None
+    reason: str | None = Field(default=None, max_length=255)
+    score_delta: int | None = None

@@ -1,6 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, JSON, Numeric, String, Text, func
+from sqlalchemy.dialects.mysql import TINYINT
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .core.database import Base
 
@@ -220,12 +221,12 @@ class NotificationSetting(Base):
 class GardenPlanScheme(Base):
     __tablename__ = "garden_plan_schemes"
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), nullable=False)
-    batch_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), nullable=False, index=True)
+    batch_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     tier: Mapped[str] = mapped_column(String(16), nullable=False)
     name: Mapped[str | None] = mapped_column(String(32))
     budget_limit: Mapped[int | None] = mapped_column(Integer)
-    landscape_level: Mapped[int | None] = mapped_column(Integer)
+    landscape_level: Mapped[int | None] = mapped_column(TINYINT)
     total_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     landscape_score: Mapped[Decimal | None] = mapped_column(Numeric(3, 1))
     difficulty: Mapped[str | None] = mapped_column(String(8))
@@ -235,7 +236,7 @@ class GardenPlanScheme(Base):
     pet_safe: Mapped[bool | None] = mapped_column(Boolean)
     budget_breakdown: Mapped[dict | None] = mapped_column(JSON)
     score_breakdown: Mapped[dict | None] = mapped_column(JSON)
-    pair_warnings: Mapped[dict | None] = mapped_column(JSON)
+    pair_warnings: Mapped[list | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     items: Mapped[list["GardenPlanItem"]] = relationship(back_populates="scheme", cascade="all, delete-orphan")
 
@@ -243,14 +244,37 @@ class GardenPlanScheme(Base):
 class GardenPlanItem(Base):
     __tablename__ = "garden_plan_items"
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    scheme_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("garden_plan_schemes.id", ondelete="CASCADE"), nullable=False)
+    scheme_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("garden_plan_schemes.id", ondelete="CASCADE"), nullable=False, index=True)
     species_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("plant_species.id"), nullable=False)
     layer: Mapped[str | None] = mapped_column(String(8))
     zone: Mapped[str | None] = mapped_column(String(8))
-    grid_x: Mapped[int | None] = mapped_column(Integer)
-    grid_y: Mapped[int | None] = mapped_column(Integer)
+    grid_x: Mapped[int | None] = mapped_column(TINYINT)
+    grid_y: Mapped[int | None] = mapped_column(TINYINT)
     count: Mapped[int] = mapped_column(Integer, nullable=False)
     unit_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     subtotal: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     pair_note: Mapped[str | None] = mapped_column(String(255))
     scheme: Mapped["GardenPlanScheme"] = relationship(back_populates="items")
+
+
+class PlantCostCatalog(Base):
+    __tablename__ = "plant_cost_catalog"
+    species_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("plant_species.id"), primary_key=True)
+    seedling_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=Decimal("0"))
+    pot_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=Decimal("0"))
+    soil_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=Decimal("0"))
+    install_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=Decimal("0"))
+    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class PlantPairRule(Base):
+    __tablename__ = "plant_pair_rules"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    species_a_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("plant_species.id"), nullable=False)
+    species_b_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("plant_species.id"), nullable=False)
+    relation: Mapped[str] = mapped_column(String(16), nullable=False)
+    reason: Mapped[str] = mapped_column(String(255), nullable=False)
+    score_delta: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

@@ -45,3 +45,34 @@ CREATE TABLE IF NOT EXISTS `garden_plan_items` (
   CONSTRAINT `fk_garden_plan_items_scheme` FOREIGN KEY (`scheme_id`) REFERENCES `garden_plan_schemes` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_garden_plan_items_species` FOREIGN KEY (`species_id`) REFERENCES `plant_species` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- ============ 创新点 2 阶段 B2：真实建设成本 + 植物搭配关系（幂等追加） ============
+
+CREATE TABLE IF NOT EXISTS `plant_cost_catalog` (
+  `species_id` bigint NOT NULL,
+  `seedling_price` decimal(10,2) NOT NULL DEFAULT 0,
+  `pot_price` decimal(10,2) NOT NULL DEFAULT 0,
+  `soil_price` decimal(10,2) NOT NULL DEFAULT 0,
+  `install_price` decimal(10,2) NOT NULL DEFAULT 0,
+  `currency` varchar(8) NOT NULL DEFAULT 'CNY',
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`species_id`),
+  CONSTRAINT `fk_plant_cost_catalog_species` FOREIGN KEY (`species_id`) REFERENCES `plant_species` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `plant_pair_rules` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `species_a_id` bigint NOT NULL,
+  `species_b_id` bigint NOT NULL,
+  `relation` varchar(16) NOT NULL,
+  `reason` varchar(255) NOT NULL,
+  `score_delta` int NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_plant_pair` (`species_a_id`,`species_b_id`),
+  KEY `idx_pair_b` (`species_b_id`),
+  CONSTRAINT `fk_plant_pair_rules_a` FOREIGN KEY (`species_a_id`) REFERENCES `plant_species` (`id`),
+  CONSTRAINT `fk_plant_pair_rules_b` FOREIGN KEY (`species_b_id`) REFERENCES `plant_species` (`id`),
+  CONSTRAINT `chk_plant_pair_order` CHECK (`species_a_id` < `species_b_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

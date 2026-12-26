@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import{useRoute}from'vue-router';import{DataAnalysis,User,Collection,DocumentChecked,MagicStick,ChatDotRound,Setting,Search}from'@element-plus/icons-vue';const route=useRoute();function logout(){localStorage.removeItem('admin_token');location.href='/login'}
+import{useRoute}from'vue-router';import{DataAnalysis,User,Collection,DocumentChecked,MagicStick,ChatDotRound,Setting,Search,PriceTag}from'@element-plus/icons-vue';const route=useRoute();function logout(){localStorage.removeItem('admin_token');location.href='/login'}
 </script>
 <template>
   <router-view v-if="route.path==='/login'"/>
@@ -10,6 +10,7 @@ import{useRoute}from'vue-router';import{DataAnalysis,User,Collection,DocumentChe
         <el-menu-item index="/"><el-icon><DataAnalysis/></el-icon><span>数据概览</span></el-menu-item>
         <el-menu-item index="/users"><el-icon><User/></el-icon><span>用户管理</span></el-menu-item>
         <el-menu-item index="/plants"><el-icon><Collection/></el-icon><span>植物知识库</span></el-menu-item>
+        <el-menu-item index="/garden-data"><el-icon><PriceTag/></el-icon><span>花园配置数据</span></el-menu-item>
         <el-menu-item index="/questionnaire"><el-icon><DocumentChecked/></el-icon><span>测评题目管理</span></el-menu-item>
         <el-sub-menu index="/algorithm"><template #title><el-icon><MagicStick/></el-icon><span>推荐算法</span></template><el-menu-item index="/algorithm/parameters"><el-icon><Setting/></el-icon>推荐参数</el-menu-item><el-menu-item index="/algorithm/simulation"><el-icon><Search/></el-icon>模拟试算</el-menu-item></el-sub-menu>
         <el-sub-menu index="/ai"><template #title><el-icon><ChatDotRound/></el-icon><span>AI 助手</span></template><el-menu-item index="/ai/conversations"><el-icon><ChatDotRound/></el-icon>聊天记录</el-menu-item></el-sub-menu>

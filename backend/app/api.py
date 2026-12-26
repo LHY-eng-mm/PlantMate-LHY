@@ -11,7 +11,7 @@ from .core.config import get_settings
 from .core.database import SessionLocal, get_db
 from .core.security import create_token, verify_password
 from .dependencies import current_admin, current_user, current_user_optional
-from .models import (AIConversation, AIConversationMessage, AdminUser, CareTask, EnvironmentProfile, NotificationSetting, PersonalizedCarePlan, PlantRecommendationCard,
+from .models import (AIConversation, AIConversationMessage, AdminUser, CareTask, EnvironmentProfile, NotificationSetting, PersonalizedCarePlan, PlantCostCatalog, PlantPairRule, PlantRecommendationCard,
                      PlantSpecies, QuestionnaireOption, QuestionnaireQuestion, RecommendationAlgorithmConfig, RecommendationProfile, SavedRecommendation, User, UserPlant)
 from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, EnvironmentProfileOut, NotificationSettingIn,
                       NotificationSettingOut, PlantListOut, PlantOut, PlantReminderIn, QuestionnaireIn, RecommendationCard,
@@ -19,8 +19,9 @@ from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, 
                       TaskSkipIn, TokenOut, UserOut, UserPlantCreate, UserPlantOut, UserPlantUpdateIn, UserUpdateIn, WechatLoginIn,
                       PersonalizedCarePlanIn, PersonalizedCarePlanOut, AIConversationOut, AIConversationMessageOut, PlantAdminIn, PlantAdminOut,
                       WeatherAffectedTaskOut, WeatherDayOut, WeatherOverviewOut, WeatherRiskOut, WxacodeIn, WxacodeOut,
-                      GardenPlanGenerateIn, GardenPlanGenerateOut, GardenPlanOut, GardenPlanSummaryOut)
-from .services import garden_planner
+                      GardenPlanGenerateIn, GardenPlanGenerateOut, GardenPlanOut, GardenPlanSummaryOut,
+                      PlantCostOut, PlantCostIn, PlantPairRuleOut, PlantPairRuleIn, PlantPairRuleUpdateIn)
+from .services import garden_planner, garden_data
 
 router = APIRouter(prefix="/api/v1")
 
@@ -1698,6 +1699,128 @@ def delete_admin_plant(plant_id: int, _: AdminUser = Depends(current_admin), db:
     card = db.get(PlantRecommendationCard, plant_id)
     if card: db.delete(card)
     db.delete(species); db.commit()
+    return Response(status_code=204)
+
+
+# ==================== 花园配置数据（建设成本 + 搭配规则） ====================
+
+def _cost_out(species: PlantSpecies, cost: PlantCostCatalog | None) -> PlantCostOut:
+    if not cost:
+        return PlantCostOut(species_id=species.id, common_name=species.common_name, plant_category=species.plant_category)
+    return PlantCostOut(
+        species_id=species.id, common_name=species.common_name, plant_category=species.plant_category,
+        seedling_price=float(cost.seedling_price), pot_price=float(cost.pot_price),
+        soil_price=float(cost.soil_price), install_price=float(cost.install_price),
+        currency=cost.currency, updated_at=cost.updated_at,
+    )
+
+
+def _rule_out(rule: PlantPairRule, name_a: str, name_b: str) -> PlantPairRuleOut:
+    return PlantPairRuleOut(
+        id=rule.id, species_a_id=rule.species_a_id, species_a_name=name_a,
+        species_b_id=rule.species_b_id, species_b_name=name_b,
+        relation=rule.relation, reason=rule.reason, score_delta=rule.score_delta, updated_at=rule.updated_at,
+    )
+
+
+@router.get("/admin/plant-costs", response_model=list[PlantCostOut])
+def admin_plant_costs(q: str | None = Query(None), _: AdminUser = Depends(current_admin), db: Session = Depends(get_db)):
+    stmt = select(PlantSpecies).order_by(PlantSpecies.id)
+    if q: stmt = stmt.where(PlantSpecies.common_name.like(f"%{q}%"))
+    species_list = list(db.scalars(stmt).all())
+    cost_rows = {r.species_id: r for r in db.scalars(select(PlantCostCatalog).where(PlantCostCatalog.species_id.in_([s.id for s in species_list]))).all()} if species_list else {}
+    return [_cost_out(s, cost_rows.get(s.id)) for s in species_list]
+
+
+@router.put("/admin/plant-costs/{species_id}", response_model=PlantCostOut)
+def upsert_plant_cost(species_id: int, data: PlantCostIn, _: AdminUser = Depends(current_admin), db: Session = Depends(get_db)):
+    for price in (data.seedling_price, data.pot_price, data.soil_price, data.install_price):
+        if price < 0 or price > 99999:
+            raise HTTPException(400, "价格需在 0～99999 之间")
+    species = db.get(PlantSpecies, species_id)
+    if not species: raise HTTPException(404, "植物不存在")
+    row = db.get(PlantCostCatalog, species_id)
+    if not row:
+        row = PlantCostCatalog(species_id=species_id, currency="CNY"); db.add(row)
+    row.seedling_price = data.seedling_price
+    row.pot_price = data.pot_price
+    row.soil_price = data.soil_price
+    row.install_price = data.install_price
+    row.currency = "CNY"
+    db.commit(); db.refresh(row)
+    return _cost_out(species, row)
+
+
+@router.get("/admin/plant-pair-rules", response_model=list[PlantPairRuleOut])
+def admin_plant_pair_rules(species_id: int | None = Query(None), relation: str | None = Query(None), q: str | None = Query(None), _: AdminUser = Depends(current_admin), db: Session = Depends(get_db)):
+    if relation and relation not in garden_data.RELATIONS:
+        raise HTTPException(400, "搭配关系仅支持 complementary/compatible/conflict")
+    stmt = select(PlantPairRule).order_by(PlantPairRule.id)
+    if species_id is not None:
+        stmt = stmt.where(or_(PlantPairRule.species_a_id == species_id, PlantPairRule.species_b_id == species_id))
+    if relation:
+        stmt = stmt.where(PlantPairRule.relation == relation)
+    rules = list(db.scalars(stmt).all())
+    ids = {r.species_a_id for r in rules} | {r.species_b_id for r in rules}
+    names = {s.id: s.common_name for s in db.scalars(select(PlantSpecies).where(PlantSpecies.id.in_(ids))).all()} if ids else {}
+    result = [_rule_out(r, names.get(r.species_a_id, ""), names.get(r.species_b_id, "")) for r in rules]
+    if q:
+        result = [x for x in result if q in x.species_a_name or q in x.species_b_name or q in x.reason]
+    return result
+
+
+@router.post("/admin/plant-pair-rules", response_model=PlantPairRuleOut, status_code=201)
+def create_plant_pair_rule(data: PlantPairRuleIn, _: AdminUser = Depends(current_admin), db: Session = Depends(get_db)):
+    if not db.get(PlantSpecies, data.species_a_id) or not db.get(PlantSpecies, data.species_b_id):
+        raise HTTPException(404, "植物不存在")
+    if data.species_a_id == data.species_b_id:
+        raise HTTPException(400, "不能与自身建立搭配规则")
+    if data.relation not in garden_data.RELATIONS:
+        raise HTTPException(400, "搭配关系仅支持 complementary/compatible/conflict")
+    if not data.reason or not data.reason.strip():
+        raise HTTPException(400, "请填写搭配理由")
+    if data.score_delta is not None and not (-50 <= data.score_delta <= 50):
+        raise HTTPException(400, "搭配分值需在 -50～50 之间")
+    a, b = garden_data.normalize_pair(data.species_a_id, data.species_b_id)
+    if db.scalar(select(PlantPairRule.id).where(PlantPairRule.species_a_id == a, PlantPairRule.species_b_id == b)):
+        raise HTTPException(409, "该植物组合已存在搭配规则，请直接编辑已有规则")
+    score = data.score_delta if data.score_delta is not None else garden_data.DEFAULT_SCORE_DELTA[data.relation]
+    rule = PlantPairRule(species_a_id=a, species_b_id=b, relation=data.relation, reason=data.reason.strip(), score_delta=score)
+    db.add(rule); db.commit(); db.refresh(rule)
+    names = {s.id: s.common_name for s in db.scalars(select(PlantSpecies).where(PlantSpecies.id.in_([a, b]))).all()}
+    return _rule_out(rule, names[a], names[b])
+
+
+@router.put("/admin/plant-pair-rules/{rule_id}", response_model=PlantPairRuleOut)
+def update_plant_pair_rule(rule_id: int, data: PlantPairRuleUpdateIn, _: AdminUser = Depends(current_admin), db: Session = Depends(get_db)):
+    rule = db.get(PlantPairRule, rule_id)
+    if not rule:
+        raise HTTPException(404, "搭配规则不存在")
+    if data.relation is None and data.reason is None and data.score_delta is None:
+        raise HTTPException(400, "请提供要修改的内容")
+    if data.relation is not None:
+        if data.relation not in garden_data.RELATIONS:
+            raise HTTPException(400, "搭配关系仅支持 complementary/compatible/conflict")
+        rule.relation = data.relation
+    if data.reason is not None:
+        if not data.reason.strip():
+            raise HTTPException(400, "请填写搭配理由")
+        rule.reason = data.reason.strip()
+    if data.score_delta is not None:
+        if not (-50 <= data.score_delta <= 50):
+            raise HTTPException(400, "搭配分值需在 -50～50 之间")
+        rule.score_delta = data.score_delta
+    db.commit(); db.refresh(rule)
+    names = {s.id: s.common_name for s in db.scalars(select(PlantSpecies).where(PlantSpecies.id.in_([rule.species_a_id, rule.species_b_id]))).all()}
+    return _rule_out(rule, names[rule.species_a_id], names[rule.species_b_id])
+
+
+@router.delete("/admin/plant-pair-rules/{rule_id}", status_code=204)
+def delete_plant_pair_rule(rule_id: int, _: AdminUser = Depends(current_admin), db: Session = Depends(get_db)):
+    rule = db.get(PlantPairRule, rule_id)
+    if not rule:
+        raise HTTPException(404, "搭配规则不存在")
+    db.delete(rule); db.commit()
     return Response(status_code=204)
 
 
