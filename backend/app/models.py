@@ -60,6 +60,7 @@ class UserPlant(Base):
     photo_url: Mapped[str | None] = mapped_column(String(512))
     reminder_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    source_scheme_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     species: Mapped[PlantSpecies | None] = relationship()
 
@@ -238,6 +239,7 @@ class GardenPlanScheme(Base):
     score_breakdown: Mapped[dict | None] = mapped_column(JSON)
     pair_warnings: Mapped[list | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime)
     items: Mapped[list["GardenPlanItem"]] = relationship(back_populates="scheme", cascade="all, delete-orphan")
 
 

@@ -475,3 +475,27 @@ class PlantPairRuleUpdateIn(BaseModel):
     relation: str | None = None
     reason: str | None = Field(default=None, max_length=255)
     score_delta: int | None = None
+
+
+class GardenPlanApplyOut(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    scheme_id: int = Field(alias="schemeId")
+    applied: bool
+    applied_at: datetime | None = Field(default=None, alias="appliedAt")
+    total_count: int = Field(alias="totalCount")
+    existing_count: int = Field(alias="existingCount")
+    added_count: int = Field(alias="addedCount")
+    planted_count: int = Field(alias="plantedCount")
+    task_count: int = Field(alias="taskCount")
+    plant_ids: list[int] = Field(default_factory=list, alias="plantIds")
+
+
+class GardenPlanApplyStatusOut(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    scheme_id: int = Field(alias="schemeId")
+    applied: bool
+    applied_at: datetime | None = Field(default=None, alias="appliedAt")
+    total_count: int = Field(alias="totalCount")
+    planted_count: int = Field(alias="plantedCount")
+    missing_count: int = Field(alias="missingCount")
+    task_count: int = Field(alias="taskCount")

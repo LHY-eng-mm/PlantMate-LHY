@@ -11,7 +11,7 @@ from .core.config import get_settings
 from .core.database import SessionLocal, get_db
 from .core.security import create_token, verify_password
 from .dependencies import current_admin, current_user, current_user_optional
-from .models import (AIConversation, AIConversationMessage, AdminUser, CareTask, EnvironmentProfile, NotificationSetting, PersonalizedCarePlan, PlantCostCatalog, PlantPairRule, PlantRecommendationCard,
+from .models import (AIConversation, AIConversationMessage, AdminUser, CareTask, EnvironmentProfile, GardenPlanItem, GardenPlanScheme, NotificationSetting, PersonalizedCarePlan, PlantCostCatalog, PlantPairRule, PlantRecommendationCard,
                      PlantSpecies, QuestionnaireOption, QuestionnaireQuestion, RecommendationAlgorithmConfig, RecommendationProfile, SavedRecommendation, User, UserPlant)
 from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, EnvironmentProfileOut, NotificationSettingIn,
                       NotificationSettingOut, PlantListOut, PlantOut, PlantReminderIn, QuestionnaireIn, RecommendationCard,
@@ -20,6 +20,7 @@ from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, 
                       PersonalizedCarePlanIn, PersonalizedCarePlanOut, AIConversationOut, AIConversationMessageOut, PlantAdminIn, PlantAdminOut,
                       WeatherAffectedTaskOut, WeatherDayOut, WeatherOverviewOut, WeatherRiskOut, WxacodeIn, WxacodeOut,
                       GardenPlanGenerateIn, GardenPlanGenerateOut, GardenPlanOut, GardenPlanSummaryOut,
+                      GardenPlanApplyOut, GardenPlanApplyStatusOut,
                       PlantCostOut, PlantCostIn, PlantPairRuleOut, PlantPairRuleIn, PlantPairRuleUpdateIn)
 from .services import garden_planner, garden_data
 
@@ -324,17 +325,28 @@ def create_user_plant(data: UserPlantCreate, user: User = Depends(current_user),
         if existing:
             return _build_user_plant_out(db, existing)
 
+    item = _create_user_plant_record(db, user.id, species_id, data.nickname, data.location_name,
+                                      acquired_on=data.acquired_on, custom_species_name=None if species else data.custom_species_name)
+    return _build_user_plant_out(db, item)
+
+
+def _create_user_plant_record(db: Session, user_id: int, species_id: int | None, nickname: str,
+                              location_name: str, acquired_on=None, custom_species_name: str | None = None,
+                              source_scheme_id: int | None = None) -> UserPlant:
+    """内部建档：创建 UserPlant + 生成养护任务（供 POST /me/plants 与方案 apply 复用）。"""
+    species = db.get(PlantSpecies, species_id) if species_id else None
     item = UserPlant(
-        user_id=user.id, species_id=species_id, nickname=data.nickname,
-        location_name=data.location_name, acquired_on=data.acquired_on,
-        custom_species_name=None if species else data.custom_species_name,
+        user_id=user_id, species_id=species_id, nickname=nickname,
+        location_name=location_name, acquired_on=acquired_on,
+        custom_species_name=custom_species_name,
+        source_scheme_id=source_scheme_id,
     )
     db.add(item); db.commit(); db.refresh(item)
     if species:
         _generate_care_tasks(db, item, species)
     else:
         _generate_generic_care_tasks(db, item)
-    return _build_user_plant_out(db, item)
+    return item
 
 
 @router.post("/me/plants/{plant_id}/photo", response_model=UserPlantOut)
@@ -1148,6 +1160,114 @@ def get_garden_plan(scheme_id: int, user: User = Depends(current_user), db: Sess
     if not plan:
         raise HTTPException(404, "方案不存在")
     return plan
+
+
+def _scheme_apply_summary(db: Session, user_id: int, scheme: GardenPlanScheme) -> dict:
+    """方案应用状态汇总：按 species_id 合并 items count，统计已落档/缺失/任务数。"""
+    items = list(db.scalars(select(GardenPlanItem).where(GardenPlanItem.scheme_id == scheme.id)).all())
+    merged: dict[int, int] = {}
+    for it in items:
+        merged[it.species_id] = merged.get(it.species_id, 0) + it.count
+    total_count = sum(merged.values())
+    planted_rows = list(db.scalars(select(UserPlant).where(
+        UserPlant.user_id == user_id, UserPlant.source_scheme_id == scheme.id, UserPlant.archived == False)).all())
+    planted_count = len(planted_rows)
+    task_count = db.scalar(select(func.count()).select_from(CareTask).join(UserPlant, CareTask.user_plant_id == UserPlant.id).where(
+        UserPlant.user_id == user_id, UserPlant.source_scheme_id == scheme.id, UserPlant.archived == False,
+        CareTask.status != "cancelled")) or 0
+    return {"scheme": scheme, "merged": merged, "total_count": total_count,
+            "planted_rows": planted_rows, "planted_count": planted_count, "task_count": task_count}
+
+
+@router.post("/me/garden-plans/{scheme_id}/apply", response_model=GardenPlanApplyOut)
+def apply_garden_plan(scheme_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    scheme = db.scalar(select(GardenPlanScheme).where(GardenPlanScheme.id == scheme_id, GardenPlanScheme.user_id == user.id))
+    if not scheme:
+        raise HTTPException(404, "方案不存在")
+    summary = _scheme_apply_summary(db, user.id, scheme)
+    merged = summary["merged"]
+    total_count = summary["total_count"]
+    planted_rows = summary["planted_rows"]
+
+    # 每个物种已有（未归档）数量
+    existing_by_species: dict[int, int] = {}
+    for row in planted_rows:
+        existing_by_species[row.species_id] = existing_by_species.get(row.species_id, 0) + 1
+
+    # 该用户全部档案昵称（含归档），用于避重
+    all_nicknames = {u.nickname for u in db.scalars(select(UserPlant).where(UserPlant.user_id == user.id)).all()}
+    # 方案内已用序号（按物种），用于续号
+    seq_by_species: dict[int, int] = {}
+    for row in planted_rows:
+        seq_by_species[row.species_id] = seq_by_species.get(row.species_id, 0) + 1
+
+    added_ids: list[int] = []
+    task_count = 0
+    existing_count = len(planted_rows)
+
+    for species_id, need_total in merged.items():
+        sp = db.get(PlantSpecies, species_id)
+        if not sp:
+            continue
+        existing = existing_by_species.get(species_id, 0)
+        need = need_total - existing
+        if need <= 0:
+            continue
+        # 找该物种的 zone（取第一个 item 的 zone）
+        zone = next((it.zone for it in db.scalars(select(GardenPlanItem).where(GardenPlanItem.scheme_id == scheme.id, GardenPlanItem.species_id == species_id)).all() if it.zone), None) or "花园"
+        seq = seq_by_species.get(species_id, 0)
+        for _ in range(need):
+            seq += 1
+            # 生成唯一昵称，避开全部已有昵称
+            nickname = f"{scheme.name}·{sp.common_name}{seq}号"
+            while nickname in all_nicknames:
+                seq += 1
+                nickname = f"{scheme.name}·{sp.common_name}{seq}号"
+            all_nicknames.add(nickname)
+            item = _create_user_plant_record(db, user.id, species_id, nickname, zone,
+                                              acquired_on=None, source_scheme_id=scheme.id)
+            added_ids.append(item.id)
+        seq_by_species[species_id] = seq
+
+    # 统计本次新增任务数（新增档案的未取消任务）
+    if added_ids:
+        task_count = db.scalar(select(func.count()).select_from(CareTask).where(CareTask.user_plant_id.in_(added_ids), CareTask.status != "cancelled")) or 0
+
+    if scheme.applied_at is None:
+        scheme.applied_at = datetime.now()
+    db.commit()
+
+    planted_count = existing_count + len(added_ids)
+    return GardenPlanApplyOut(
+        scheme_id=scheme.id,
+        applied=(planted_count >= total_count and total_count > 0),
+        applied_at=scheme.applied_at,
+        total_count=total_count,
+        existing_count=existing_count,
+        added_count=len(added_ids),
+        planted_count=planted_count,
+        task_count=task_count,
+        plant_ids=added_ids,
+    )
+
+
+@router.get("/me/garden-plans/{scheme_id}/apply-status", response_model=GardenPlanApplyStatusOut)
+def garden_plan_apply_status(scheme_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    scheme = db.scalar(select(GardenPlanScheme).where(GardenPlanScheme.id == scheme_id, GardenPlanScheme.user_id == user.id))
+    if not scheme:
+        raise HTTPException(404, "方案不存在")
+    summary = _scheme_apply_summary(db, user.id, scheme)
+    total = summary["total_count"]
+    planted = summary["planted_count"]
+    return GardenPlanApplyStatusOut(
+        scheme_id=scheme.id,
+        applied=(planted >= total and total > 0),
+        applied_at=scheme.applied_at,
+        total_count=total,
+        planted_count=planted,
+        missing_count=max(0, total - planted),
+        task_count=summary["task_count"],
+    )
 
 
 class _FAQEntry:

@@ -94,6 +94,8 @@
           <view class="gp-list-btn" data-id="{{item.id}}" bindtap="toggleList">查看清单</view>
         </view>
         <view class="gp-poster-btn {{generating && generatingId===item.id ? 'loading' : ''}}" data-id="{{item.id}}" catchtap="onGeneratePoster">{{generating && generatingId===item.id ? '生成中…' : '生成分享海报'}}</view>
+        <view wx:if="{{item.schemeId}}" class="gp-apply-btn {{item.applied ? 'applied' : ''}} {{applyingId===item.id ? 'loading' : ''}}" data-id="{{item.id}}" bindtap="onApplyPlan">{{applyingId===item.id ? '应用中…' : (item.applied ? '已应用 · 查看养护日历' : '应用到我的花园')}}</view>
+        <view wx:if="{{item.applyTip}}" class="gp-apply-tip">{{item.applyTip}}</view>
       </view>
     </view>
   </scroll-view>

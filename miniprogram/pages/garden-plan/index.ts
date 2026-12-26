@@ -1,6 +1,6 @@
 import { applySenior } from '../../utils/senior';
 import { computePlans, GardenPlan } from '../../utils/garden-plans';
-import { request, fileUrl, hasToken } from '../../utils/api';
+import { request, fileUrl, hasToken, errorMessage } from '../../utils/api';
 
 const LAYER_ORDER = ['上层', '中层', '地被', '垂吊'];
 const LEVEL_LABEL = ['简约', '清爽', '均衡', '丰富', '立体'];
@@ -56,6 +56,9 @@ function decorate(plan: GardenPlan) {
     amountItems,
     layout,
     layoutText,
+    applied: false,
+    appliedAt: '',
+    applyTip: '',
   };
 }
 
@@ -231,6 +234,7 @@ Page({
     loading: false,
     layoutPlanId: '',
     layoutDetail: null as any,
+    applyingId: '',
   },
 
   computeTimer: 0 as any,
@@ -267,6 +271,68 @@ Page({
 
     if (this.requestSeq !== seq) return; // 竞态：非最新请求直接丢弃
     this.setData({ plans, offline, loading: false, layoutPlanId: '', layoutDetail: null });
+
+    // 线上方案：异步回填应用状态（失败静默、离线不调用、防过期覆盖）
+    if (!offline && hasToken()) {
+      const schemeIds = plans.map((p: any) => p.schemeId).filter((v: any) => v);
+      for (let i = 0; i < plans.length; i++) {
+        const sid = plans[i].schemeId;
+        if (!sid) continue;
+        try {
+          const st: any = await request<any>(`/me/garden-plans/${sid}/apply-status`);
+          if (this.requestSeq !== seq) return;
+          const next = this.data.plans.map((p: any) => {
+            if (p.schemeId !== sid) return p;
+            return {
+              ...p,
+              applied: !!st.applied,
+              appliedAt: st.appliedAt || '',
+              applyTip: st.applied ? '方案植物已在花园中' : '',
+            };
+          });
+          this.setData({ plans: next });
+        } catch (err) {
+          // 静默忽略
+        }
+      }
+    }
+  },
+
+  async onApplyPlan(e: any) {
+    if (this.data.applyingId) return;
+    const id = e.currentTarget.dataset.id;
+    const plan = this.data.plans.find((p: any) => p.id === id);
+    if (!plan || !plan.schemeId) return;
+    if (plan.applied) {
+      wx.navigateTo({ url: '/pages/care-plan/index' });
+      return;
+    }
+    const confirm = await new Promise<boolean>((resolve) => {
+      wx.showModal({
+        title: '应用到我的花园',
+        content: `将「${plan.name}」方案的 ${plan.totalCount} 株植物（预估价 ¥${plan.price}）加入我的植物并生成养护任务，是否继续？`,
+        confirmText: '应用到花园',
+        cancelText: '取消',
+        success: (r: any) => resolve(!!r.confirm),
+        fail: () => resolve(false),
+      });
+    });
+    if (!confirm) return;
+    this.setData({ applyingId: id });
+    try {
+      const res: any = await request<any>(`/me/garden-plans/${plan.schemeId}/apply`, 'POST');
+      const tip = res.addedCount > 0
+        ? `已添加 ${res.addedCount} 株 · 生成 ${res.taskCount} 项养护任务`
+        : '方案植物已在花园中';
+      this.setData({
+        applyingId: '',
+        plans: this.data.plans.map((p: any) => p.id === id ? { ...p, applied: true, appliedAt: res.appliedAt || '', applyTip: tip } : p),
+      });
+      wx.showToast({ title: '已应用到我的花园', icon: 'success' });
+    } catch (err) {
+      this.setData({ applyingId: '' });
+      wx.showToast({ title: errorMessage(err, '应用失败，请重试'), icon: 'none' });
+    }
   },
 
   toggleLayout(e: any) {
@@ -357,7 +423,8 @@ Page({
     let codeUrl = '';
     if (hasToken()) {
       try {
-        const res: any = await request('/share/wxacode', 'POST', { page: 'pages/home/index', scene: 'share' });
+        const scene = plan.schemeId ? `g${plan.schemeId}` : 'share';
+        const res: any = await request('/share/wxacode', 'POST', { page: 'pages/home/index', scene });
         codeUrl = res?.image_url || '';
       } catch (err) {
         codeUrl = '';

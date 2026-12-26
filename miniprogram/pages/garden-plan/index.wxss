@@ -134,3 +134,12 @@
 .page.senior .gp-zone-name{font-size:28rpx!important}
 .page.senior .gp-zone-layer{font-size:26rpx!important}
 .page.senior .gp-zone-hint{font-size:28rpx!important}
+
+/* ===== B6 新增：应用到我的花园 ===== */
+.gp-apply-btn{margin-top:20rpx;height:88rpx;display:flex;align-items:center;justify-content:center;border-radius:44rpx;background:var(--pm-grad);color:#fff;font-size:28rpx;font-weight:700}
+.gp-apply-btn.applied{background:var(--pm-primary-soft);color:var(--pm-primary-deep)}
+.gp-apply-btn.loading{opacity:.6}
+.gp-apply-tip{margin-top:12rpx;font-size:24rpx;color:var(--pm-text-3);text-align:center;line-height:1.5}
+
+.page.senior .gp-apply-btn{font-size:32rpx!important;height:104rpx!important}
+.page.senior .gp-apply-tip{font-size:28rpx!important}
