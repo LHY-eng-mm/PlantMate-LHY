@@ -58,6 +58,10 @@ class PlantOut(BaseModel):
     plant_category: str | None = None
 
 
+class PlantListOut(PlantOut):
+    image_key: str | None = None
+
+
 class PlantAdminIn(BaseModel):
     common_name: str = Field(min_length=1, max_length=80)
     scientific_name: str = Field(min_length=1, max_length=160)

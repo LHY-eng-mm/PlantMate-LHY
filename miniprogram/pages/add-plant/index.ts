@@ -54,7 +54,7 @@ Page({
     try {
       const species = await request<any[]>('/plants');
       species.sort((a, b) => a.common_name.localeCompare(b.common_name, 'zh-Hans-CN-u-co-pinyin'));
-      const mapped = species.map((s: any) => ({ ...s, thumb: imageFor('') }));
+      const mapped = species.map((s: any) => ({ ...s, thumb: imageFor(s.image_key || '') }));
       this.setData({ species: mapped, filteredSpecies: mapped });
     } catch (_) {
       this.setData({ speciesLoadError: true });

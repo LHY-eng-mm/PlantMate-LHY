@@ -14,7 +14,7 @@ from .dependencies import current_admin, current_user, current_user_optional
 from .models import (AIConversation, AIConversationMessage, AdminUser, CareTask, EnvironmentProfile, NotificationSetting, PersonalizedCarePlan, PlantRecommendationCard,
                      PlantSpecies, QuestionnaireOption, QuestionnaireQuestion, RecommendationAlgorithmConfig, RecommendationProfile, SavedRecommendation, User, UserPlant)
 from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, EnvironmentProfileOut, NotificationSettingIn,
-                      NotificationSettingOut, PlantOut, PlantReminderIn, QuestionnaireIn, RecommendationCard,
+                      NotificationSettingOut, PlantListOut, PlantOut, PlantReminderIn, QuestionnaireIn, RecommendationCard,
                       RecommendationStatusOut, SubscribeAckIn, TaskGroupOut, TaskItem, TaskOut, TaskPostponeIn,
                       TaskSkipIn, TokenOut, UserOut, UserPlantCreate, UserPlantOut, UserPlantUpdateIn, UserUpdateIn, WechatLoginIn,
                       PersonalizedCarePlanIn, PersonalizedCarePlanOut, AIConversationOut, AIConversationMessageOut, PlantAdminIn, PlantAdminOut,
@@ -94,7 +94,7 @@ async def upload_avatar(file: UploadFile = File(...), user: User = Depends(curre
     return user
 
 
-@router.get("/plants", response_model=list[PlantOut])
+@router.get("/plants", response_model=list[PlantListOut])
 def plants(q: str | None = Query(None), db: Session = Depends(get_db)):
     stmt = select(PlantSpecies).where(PlantSpecies.status == "published")
     if q: stmt = stmt.where(PlantSpecies.common_name.like(f"%{q}%"))
@@ -102,16 +102,20 @@ def plants(q: str | None = Query(None), db: Session = Depends(get_db)):
     cards = {card.species_id: card for card in db.scalars(
         select(PlantRecommendationCard).where(PlantRecommendationCard.species_id.in_([item.id for item in items]))
     ).all()} if items else {}
-    return [PlantOut.model_validate(item).model_copy(update={
-        "light_care": cards[item.id].light_care if item.id in cards else None
+    return [PlantListOut.model_validate(item).model_copy(update={
+        "light_care": cards[item.id].light_care if item.id in cards else None,
+        "image_key": cards[item.id].image_key if item.id in cards else None
     }) for item in items]
 
 
-@router.get("/plants/{plant_id}", response_model=PlantOut)
+@router.get("/plants/{plant_id}", response_model=PlantListOut)
 def plant_detail(plant_id: int, db: Session = Depends(get_db)):
     item = db.get(PlantSpecies, plant_id)
     if not item or item.status != "published": raise HTTPException(404, "植物不存在")
-    return item
+    card = db.get(PlantRecommendationCard, plant_id)
+    return PlantListOut.model_validate(item).model_copy(update={
+        "image_key": card.image_key if card else None
+    })
 
 
 @router.get("/plants/{plant_id}/recommendation-card", response_model=RecommendationCard)
