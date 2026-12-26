@@ -54,6 +54,7 @@ function decorate(plan: GardenPlan) {
     pairWarnings,
     budgetAmounts,
     amountItems,
+    layout,
     layoutText,
   };
 }
@@ -228,6 +229,8 @@ Page({
     generatingId: '',
     offline: false,
     loading: false,
+    layoutPlanId: '',
+    layoutDetail: null as any,
   },
 
   computeTimer: 0 as any,
@@ -263,7 +266,23 @@ Page({
     }
 
     if (this.requestSeq !== seq) return; // 竞态：非最新请求直接丢弃
-    this.setData({ plans, offline, loading: false });
+    this.setData({ plans, offline, loading: false, layoutPlanId: '', layoutDetail: null });
+  },
+
+  toggleLayout(e: any) {
+    const id = e.currentTarget.dataset.id;
+    if (this.data.layoutPlanId === id) {
+      this.setData({ layoutPlanId: '', layoutDetail: null });
+    } else {
+      this.setData({ layoutPlanId: id, layoutDetail: null });
+    }
+  },
+
+  onZoneTap(e: any) {
+    const detail = e.detail || {};
+    const plants = detail.plants || [];
+    const totalCount = plants.reduce((sum: number, p: any) => sum + (Number(p.count) || 0), 0);
+    this.setData({ layoutDetail: { zone: detail.zone || '', plants, totalCount } });
   },
 
   onBudgetChange(e: any) {

@@ -73,6 +73,22 @@
           <view class="gp-warning" wx:for="{{item.pairWarnings}}" wx:for-item="w" wx:key="*this">{{w}}</view>
         </view>
 
+        <view class="gp-layout-btn {{layoutPlanId===item.id?'active':''}}" data-id="{{item.id}}" bindtap="toggleLayout">{{layoutPlanId===item.id?'收起布局':'查看布局'}}</view>
+        <view wx:if="{{layoutPlanId===item.id}}" class="gp-layout-wrap">
+          <pm-garden-layout layout="{{item.layout}}" bind:zoneTap="onZoneTap"/>
+          <view wx:if="{{layoutDetail}}" class="gp-zone-detail">
+            <view class="gp-zone-title">{{layoutDetail.zone}} · {{layoutDetail.totalCount}} 株</view>
+            <view class="gp-zone-plants">
+              <view class="gp-zone-plant" wx:for="{{layoutDetail.plants}}" wx:for-item="zp" wx:key="speciesId">
+                <image class="gp-zone-img" src="{{zp.image}}" mode="aspectFill"/>
+                <view class="gp-zone-name">{{zp.name}}</view>
+                <view class="gp-zone-layer">×{{zp.count}} · {{zp.layer}}</view>
+              </view>
+            </view>
+          </view>
+          <view wx:elif="{{item.layoutText}}" class="gp-zone-hint">点击格子查看分区植物</view>
+        </view>
+
         <view class="gp-card-actions">
           <view class="gp-compare-btn {{comparing.indexOf(item.id)>=0?'active':''}}" data-id="{{item.id}}" bindtap="toggleCompare">{{comparing.indexOf(item.id)>=0?'已选对比':'加入对比'}}</view>
           <view class="gp-list-btn" data-id="{{item.id}}" bindtap="toggleList">查看清单</view>

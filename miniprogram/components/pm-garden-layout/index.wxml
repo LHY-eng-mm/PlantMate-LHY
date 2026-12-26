@@ -1,0 +1,35 @@
+<view wx:if="{{!hasData}}" class="gl-empty">离线预览暂无布局数据</view>
+<block wx:else>
+  <view wx:if="{{legend.length}}" class="gl-legend">
+    <view class="gl-legend-item" wx:for="{{legend}}" wx:for-item="l" wx:key="*this">
+      <view class="gl-legend-dot gl-{{l === '上层' ? 'up' : l === '中层' ? 'mid' : l === '地被' ? 'low' : 'vine'}}"></view>
+      <text class="gl-legend-name">{{l}}</text>
+    </view>
+    <text class="gl-legend-hint">点击格子查看分区植物</text>
+  </view>
+  <view class="gl-grid">
+    <view class="gl-row" wx:for="{{gridRows}}" wx:for-item="row" wx:key="y">
+      <view class="gl-row-label">{{row.label}}</view>
+      <view class="gl-cells gl-cols-{{cols}}">
+        <view
+          wx:for="{{row.cells}}"
+          wx:for-item="cell"
+          wx:key="key"
+          class="gl-cell {{cell.hasPlants ? 'has' : ''}} {{activeKey === cell.key ? 'active' : ''}}"
+          data-x="{{cell.x}}"
+          data-y="{{row.y}}"
+          data-key="{{cell.key}}"
+          bindtap="onCellTap"
+        >
+          <block wx:if="{{cell.hasPlants}}">
+            <view class="gl-chip gl-{{p.layerClass}}" wx:for="{{cell.plants}}" wx:for-item="p" wx:key="speciesId">
+              <image wx:if="{{p.image && p.imgOk}}" class="gl-chip-img" src="{{p.image}}" mode="aspectFill" binderror="onChipImgError" data-key="{{p.imgKey}}"/>
+              <view wx:else class="gl-chip-img gl-chip-fallback">{{p.initial}}</view>
+              <view class="gl-chip-count">×{{p.count}}</view>
+            </view>
+          </block>
+        </view>
+      </view>
+    </view>
+  </view>
+</block>
