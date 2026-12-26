@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class TokenOut(BaseModel):
@@ -333,3 +333,91 @@ class SubscribeAckIn(BaseModel):
 
 class PlantReminderIn(BaseModel):
     reminder_enabled: bool
+
+
+class GardenBudgetOut(BaseModel):
+    plant: int
+    pot: int
+    soil: int
+    install: int
+
+
+class GardenPlantItemOut(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    species_id: int = Field(alias="speciesId")
+    name: str
+    image: str
+    image_key: str = Field(alias="imageKey")
+    layer: str
+    count: int
+    pet_safe: bool = Field(alias="petSafe")
+    zone: str | None = None
+    grid_x: int | None = Field(default=None, alias="gridX")
+    grid_y: int | None = Field(default=None, alias="gridY")
+    unit_price: float | None = Field(default=None, alias="unitPrice")
+    subtotal: float | None = Field(default=None, alias="subtotal")
+    pair_note: str | None = Field(default=None, alias="pairNote")
+
+
+class GardenPlanOut(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    id: str
+    scheme_id: int | None = Field(default=None, alias="schemeId")
+    tier: str
+    name: str
+    price: int
+    layer_count: int = Field(alias="layerCount")
+    total_count: int = Field(alias="totalCount")
+    species_count: int = Field(alias="speciesCount")
+    landscape: float
+    difficulty: str
+    pet_safe: bool = Field(alias="petSafe")
+    plants: list[GardenPlantItemOut]
+    budget: GardenBudgetOut
+    score_breakdown: dict | None = Field(default=None, alias="scoreBreakdown")
+    pair_warnings: list = Field(default_factory=list, alias="pairWarnings")
+    layout: dict | None = None
+
+
+class GardenPlanGenerateIn(BaseModel):
+    budget: int
+    level: int
+
+    @field_validator("budget")
+    @classmethod
+    def _validate_budget(cls, v: int) -> int:
+        if not 500 <= v <= 5000:
+            raise ValueError("预算需在 500～5000 之间")
+        return v
+
+    @field_validator("level")
+    @classmethod
+    def _validate_level(cls, v: int) -> int:
+        if not 1 <= v <= 5:
+            raise ValueError("景观层次需在 1～5 之间")
+        return v
+
+
+class GardenPlanGenerateOut(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    batch_id: str = Field(alias="batchId")
+    budget: int
+    level: int
+    generated_at: datetime = Field(alias="generatedAt")
+    reused: bool
+    plans: list[GardenPlanOut]
+
+
+class GardenPlanSummaryOut(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    scheme_id: int = Field(alias="schemeId")
+    batch_id: str = Field(alias="batchId")
+    tier: str
+    name: str
+    price: int
+    budget_limit: int | None = Field(default=None, alias="budgetLimit")
+    level: int
+    landscape: float
+    difficulty: str
+    pet_safe: bool = Field(alias="petSafe")
+    created_at: datetime = Field(alias="createdAt")

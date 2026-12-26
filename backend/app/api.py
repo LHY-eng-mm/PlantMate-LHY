@@ -18,7 +18,9 @@ from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, 
                       RecommendationStatusOut, SubscribeAckIn, TaskGroupOut, TaskItem, TaskOut, TaskPostponeIn,
                       TaskSkipIn, TokenOut, UserOut, UserPlantCreate, UserPlantOut, UserPlantUpdateIn, UserUpdateIn, WechatLoginIn,
                       PersonalizedCarePlanIn, PersonalizedCarePlanOut, AIConversationOut, AIConversationMessageOut, PlantAdminIn, PlantAdminOut,
-                      WeatherAffectedTaskOut, WeatherDayOut, WeatherOverviewOut, WeatherRiskOut, WxacodeIn, WxacodeOut)
+                      WeatherAffectedTaskOut, WeatherDayOut, WeatherOverviewOut, WeatherRiskOut, WxacodeIn, WxacodeOut,
+                      GardenPlanGenerateIn, GardenPlanGenerateOut, GardenPlanOut, GardenPlanSummaryOut)
+from .services import garden_planner
 
 router = APIRouter(prefix="/api/v1")
 
@@ -1126,6 +1128,24 @@ def update_environment(data: QuestionnaireIn, user: User = Depends(current_user)
     defaults={"room":"living","light":"medium","direct_sun":"short","ventilation":"normal","experience":"some","care_time":"medium","watering":"regular","has_pet":False,"temperature":"normal","preference":"any",**_ENV_ANSWER_DEFAULTS}
     _apply_questionnaire(db, user.id, {**defaults,**answers})
     return db.scalar(select(EnvironmentProfile).where(EnvironmentProfile.user_id == user.id))
+
+
+@router.post("/me/garden-plans/generate", response_model=GardenPlanGenerateOut)
+def generate_garden_plans(data: GardenPlanGenerateIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return garden_planner.generate(db, user.id, data.budget, data.level)
+
+
+@router.get("/me/garden-plans", response_model=list[GardenPlanSummaryOut])
+def list_garden_plans(limit: int = Query(30, ge=1, le=100), user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return garden_planner.list_summaries(db, user.id, limit)
+
+
+@router.get("/me/garden-plans/{scheme_id}", response_model=GardenPlanOut)
+def get_garden_plan(scheme_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    plan = garden_planner.get_scheme(db, user.id, scheme_id)
+    if not plan:
+        raise HTTPException(404, "方案不存在")
+    return plan
 
 
 class _FAQEntry:

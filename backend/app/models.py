@@ -215,3 +215,42 @@ class NotificationSetting(Base):
     end_time: Mapped[str] = mapped_column(String(5), default="21:00")
     advance_minutes: Mapped[int] = mapped_column(Integer, default=0)
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class GardenPlanScheme(Base):
+    __tablename__ = "garden_plan_schemes"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), nullable=False)
+    batch_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    tier: Mapped[str] = mapped_column(String(16), nullable=False)
+    name: Mapped[str | None] = mapped_column(String(32))
+    budget_limit: Mapped[int | None] = mapped_column(Integer)
+    landscape_level: Mapped[int | None] = mapped_column(Integer)
+    total_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    landscape_score: Mapped[Decimal | None] = mapped_column(Numeric(3, 1))
+    difficulty: Mapped[str | None] = mapped_column(String(8))
+    difficulty_score: Mapped[int | None] = mapped_column(Integer)
+    adaptation_score: Mapped[int | None] = mapped_column(Integer)
+    pair_score: Mapped[int | None] = mapped_column(Integer)
+    pet_safe: Mapped[bool | None] = mapped_column(Boolean)
+    budget_breakdown: Mapped[dict | None] = mapped_column(JSON)
+    score_breakdown: Mapped[dict | None] = mapped_column(JSON)
+    pair_warnings: Mapped[dict | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    items: Mapped[list["GardenPlanItem"]] = relationship(back_populates="scheme", cascade="all, delete-orphan")
+
+
+class GardenPlanItem(Base):
+    __tablename__ = "garden_plan_items"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    scheme_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("garden_plan_schemes.id", ondelete="CASCADE"), nullable=False)
+    species_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("plant_species.id"), nullable=False)
+    layer: Mapped[str | None] = mapped_column(String(8))
+    zone: Mapped[str | None] = mapped_column(String(8))
+    grid_x: Mapped[int | None] = mapped_column(Integer)
+    grid_y: Mapped[int | None] = mapped_column(Integer)
+    count: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    subtotal: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    pair_note: Mapped[str | None] = mapped_column(String(255))
+    scheme: Mapped["GardenPlanScheme"] = relationship(back_populates="items")
