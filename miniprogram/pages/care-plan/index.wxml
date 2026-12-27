@@ -118,6 +118,7 @@
               <view wx:if="{{item.height}}" class="tl-height">株高 {{item.height}} cm</view>
               <view wx:if="{{item.note}}" class="tl-note">{{item.note}}</view>
             </view>
+            <view class="edit-link" data-id="{{item.id}}" catchtap="openEditRecord">编辑</view>
           </view>
         </view>
       </view>
@@ -131,11 +132,15 @@
   <view wx:if="{{recordSheetVisible}}" class="mask" bindtap="closeRecordSheet"></view>
   <view class="sheet {{recordSheetVisible?'show':''}}">
     <view class="sheet-head">
-      <view class="sheet-title">记录今天</view>
+      <view class="sheet-title">{{editingRecordId ? '编辑记录' : '记录今天'}}</view>
       <view class="sheet-close" bindtap="closeRecordSheet"><pm-icon name="close" tone="gray" size="40"/></view>
     </view>
     <view class="sheet-body">
-      <view class="photo-picker" bindtap="chooseGrowthPhoto">
+      <view wx:if="{{editingRecordId}}" class="photo-static">
+        <image wx:if="{{recordPhoto}}" class="photo-preview" src="{{recordPhoto}}" mode="aspectFill"/>
+        <view class="edit-hint">如需更换照片，可删除后重新记录</view>
+      </view>
+      <view wx:else class="photo-picker" bindtap="chooseGrowthPhoto">
         <image wx:if="{{recordPhoto}}" class="photo-preview" src="{{recordPhoto}}" mode="aspectFill"/>
         <block wx:else>
           <pm-icon name="camera" tone="gray" size="56"/>
@@ -151,7 +156,8 @@
         <textarea class="field-textarea" placeholder="记录这一天的变化" value="{{recordNote}}" bindinput="onNoteInput" maxlength="200"/>
       </view>
       <view wx:if="{{recordError}}" class="record-error">{{recordError}}</view>
-      <view class="save-btn {{savingRecord ? 'disabled' : ''}}" bindtap="saveRecord">{{savingRecord ? '保存中…' : '保存记录'}}</view>
+      <view class="save-btn {{savingRecord ? 'disabled' : ''}}" bindtap="saveRecord">{{savingRecord ? '保存中…' : (editingRecordId ? '保存修改' : '保存记录')}}</view>
+      <view wx:if="{{editingRecordId}}" class="delete-btn" bindtap="deleteRecord">删除这条记录</view>
     </view>
   </view>
 </view>

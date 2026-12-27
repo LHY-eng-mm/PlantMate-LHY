@@ -56,6 +56,7 @@
       <view class="quick-entry" bindtap="goCarePlanList"><view class="qe-icon"><pm-icon name="calendar" tone="green" size="48"/></view><view class="qe-text">养护日历</view></view>
       <view class="quick-entry" bindtap="goAiAssistant"><view class="qe-icon"><pm-icon name="chat" tone="green" size="48"/></view><view class="qe-text">AI 助手</view></view>
       <view class="quick-entry" bindtap="goEnvironment"><view class="qe-icon"><pm-icon name="home" tone="green" size="48"/></view><view class="qe-text">环境画像</view></view>
+      <view class="quick-entry" bindtap="goGrowthAlbum"><view class="qe-icon"><pm-icon name="camera" tone="green" size="48"/></view><view class="qe-text">成长相册</view></view>
     </view>
 
     <view wx:if="{{statsView}}" class="stats-card">

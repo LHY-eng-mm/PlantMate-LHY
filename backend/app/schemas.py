@@ -541,6 +541,12 @@ class GrowthRecordIn(BaseModel):
     note: str | None = None
 
 
+class GrowthRecordUpdateIn(BaseModel):
+    record_date: date
+    height_cm: float | None = None
+    note: str | None = None
+
+
 class GrowthPhotoOut(BaseModel):
     url: str
 

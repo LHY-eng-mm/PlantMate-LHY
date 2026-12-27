@@ -12,6 +12,7 @@
     "pages/garden-plan/index",
     "pages/reminder-settings/index",
     "pages/care-plan/index",
+    "pages/growth-album/index",
     "pages/personal-care/index",
     "pages/edit-profile/index",
     "pages/profile/index"

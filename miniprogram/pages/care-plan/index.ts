@@ -41,16 +41,26 @@ Page({
     recordError: '',
     growthOffline: false,
     savingRecord: false,
+    editingRecordId: 0,
   },
 
   onLoad(options: any) {
     applySenior(this);
-    wx.setNavigationBarTitle({ title: '养护日历' });
     const id = Number(options.id);
     const nickname = decodeURIComponent(options.nickname || '');
-    this.setData({ mode: id ? 'plant' : 'global', plantId: id, nickname });
+    const startSegment = options.segment === 'album' ? 'album' : 'calendar';
+    this.setData({ mode: id ? 'plant' : 'global', plantId: id, nickname, segment: startSegment });
+    this.syncTitle();
     this.load();
     this.loadGrowth();
+  },
+
+  syncTitle() {
+    if (this.data.mode === 'plant') {
+      wx.setNavigationBarTitle({ title: this.data.segment === 'album' ? '成长相册' : '养护日历' });
+    } else {
+      wx.setNavigationBarTitle({ title: '养护日历' });
+    }
   },
 
   async load() {
@@ -238,15 +248,54 @@ Page({
 
   setSegment(e: any) {
     this.setData({ segment: e.currentTarget.dataset.seg });
+    this.syncTitle();
   },
 
   openRecordSheet() {
-    this.setData({ recordSheetVisible: true, recordPhoto: '', recordHeight: '', recordNote: '', recordError: '' });
+    this.setData({ recordSheetVisible: true, recordPhoto: '', recordHeight: '', recordNote: '', recordError: '', editingRecordId: 0 });
   },
   closeRecordSheet() {
-    this.setData({ recordSheetVisible: false });
+    this.setData({ recordSheetVisible: false, editingRecordId: 0 });
   },
   noop() {},
+
+  openEditRecord(e: any) {
+    const id = Number(e.currentTarget.dataset.id);
+    const record = this.data.growthRecords.find((r: any) => r.id === id);
+    if (!record) return;
+    this.setData({
+      editingRecordId: id,
+      recordSheetVisible: true,
+      recordPhoto: record.photo || '',
+      recordHeight: record.height || '',
+      recordNote: record.note || '',
+      recordError: '',
+    });
+  },
+
+  async deleteRecord() {
+    const id = this.data.editingRecordId;
+    if (!id) return;
+    const confirm = await new Promise<boolean>((resolve) => {
+      wx.showModal({
+        title: '删除记录',
+        content: '删除后照片和记录将无法恢复，确定删除？',
+        confirmText: '删除',
+        confirmColor: '#B3261E',
+        success: (r: any) => resolve(!!r.confirm),
+        fail: () => resolve(false),
+      });
+    });
+    if (!confirm) return;
+    try {
+      await request(`/me/plants/${this.data.plantId}/growth-records/${id}`, 'DELETE');
+      this.setData({ recordSheetVisible: false, editingRecordId: 0 });
+      await this.loadGrowth();
+      wx.showToast({ title: '已删除', icon: 'success' });
+    } catch (error) {
+      wx.showToast({ title: errorMessage(error, '删除失败'), icon: 'none' });
+    }
+  },
 
   chooseGrowthPhoto() {
     wx.chooseMedia({
@@ -263,7 +312,7 @@ Page({
 
   async saveRecord() {
     if (this.data.savingRecord) return;
-    if (!this.data.recordPhoto) {
+    if (!this.data.recordPhoto && !this.data.editingRecordId) {
       this.setData({ recordError: '请先选一张照片' });
       return;
     }
@@ -279,6 +328,25 @@ Page({
     const note = (this.data.recordNote || '').trim();
     this.setData({ savingRecord: true, recordError: '' });
     const plantId = this.data.plantId;
+    // 编辑分支：只调 PUT，不调上传、不做本地兜底
+    if (this.data.editingRecordId) {
+      try {
+        const record = this.data.growthRecords.find((r: any) => r.id === this.data.editingRecordId);
+        const recordDate = record ? record.date : dateKey(new Date());
+        await request(`/me/plants/${plantId}/growth-records/${this.data.editingRecordId}`, 'PUT', {
+          record_date: recordDate,
+          height_cm: heightNum,
+          note: note || null,
+        });
+        this.setData({ recordSheetVisible: false, editingRecordId: 0, growthOffline: false });
+        await this.loadGrowth();
+      } catch (error: any) {
+        this.setData({ recordError: (error && typeof error.detail === 'string' && error.detail) || '保存失败，请重试' });
+      } finally {
+        this.setData({ savingRecord: false });
+      }
+      return;
+    }
     try {
       // ① 上传照片
       const uploaded: any = await new Promise((resolve, reject) => {

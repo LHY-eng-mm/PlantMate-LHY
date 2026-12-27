@@ -1,0 +1,33 @@
+<view class="page {{senior ? 'senior' : ''}}">
+  <view class="ga-title">成长相册</view>
+  <view class="ga-sub">记录每一株植物的成长轨迹</view>
+
+  <block wx:if="{{status==='loading'}}">
+    <view class="ga-sk"></view>
+    <view class="ga-sk"></view>
+    <view class="ga-sk"></view>
+  </block>
+
+  <block wx:elif="{{status==='error'}}">
+    <pm-state type="error" actionText="重试" bind:action="retry"/>
+  </block>
+
+  <block wx:elif="{{!plants.length}}">
+    <pm-state type="empty" title="还没有植物" desc="先添加一株植物，再记录它的成长" actionText="添加植物" bind:action="goAddPlant"/>
+  </block>
+
+  <block wx:else>
+    <view class="album-card" wx:for="{{plants}}" wx:for-item="p" wx:key="id" data-id="{{p.id}}" data-nickname="{{p.nickname}}" bindtap="openAlbum">
+      <image class="album-cover" src="{{p.image}}" mode="aspectFill"/>
+      <view class="album-info">
+        <view class="album-name-row">
+          <view class="album-name">{{p.nickname}}</view>
+          <view wx:if="{{p.stageLabel}}" class="album-stage">{{p.stageLabel}}</view>
+        </view>
+        <view class="album-line">{{p.latestLine}}</view>
+        <view class="album-date">{{p.latestDateText}}</view>
+      </view>
+      <pm-icon name="chevron-right" tone="gray" size="32"/>
+    </view>
+  </block>
+</view>

@@ -18,7 +18,7 @@ from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, 
                       RecommendationStatusOut, SubscribeAckIn, TaskGroupOut, TaskItem, TaskOut, TaskPostponeIn,
                       TaskSkipIn, TokenOut, UserOut, UserPlantCreate, UserPlantOut, UserPlantUpdateIn, UserUpdateIn, WechatLoginIn,
                       TaskCatchUpIn, CatchUpOut,
-                      GrowthRecordOut, GrowthRecordIn, GrowthPhotoOut,
+                      GrowthRecordOut, GrowthRecordIn, GrowthRecordUpdateIn, GrowthPhotoOut,
                       PersonalizedCarePlanIn, PersonalizedCarePlanOut, AIConversationOut, AIConversationMessageOut, PlantAdminIn, PlantAdminOut,
                       WeatherAffectedTaskOut, WeatherDayOut, WeatherOverviewOut, WeatherRiskOut, WxacodeIn, WxacodeOut,
                       GardenPlanGenerateIn, GardenPlanGenerateOut, GardenPlanOut, GardenPlanSummaryOut,
@@ -470,6 +470,32 @@ def list_growth_records(plant_id: int, user: User = Depends(current_user), db: S
         PlantGrowthRecord.user_plant_id == plant_id, PlantGrowthRecord.user_id == user.id)
         .order_by(PlantGrowthRecord.record_date.desc(), PlantGrowthRecord.created_at.desc(), PlantGrowthRecord.id.desc())).all())
     return [_growth_record_out(r) for r in records]
+
+
+@router.put("/me/plants/{plant_id}/growth-records/{record_id}", response_model=GrowthRecordOut)
+def update_growth_record(plant_id: int, record_id: int, data: GrowthRecordUpdateIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    plant = _ensure_owned_plant(db, plant_id, user)
+    rec = db.scalar(select(PlantGrowthRecord).where(
+        PlantGrowthRecord.id == record_id, PlantGrowthRecord.user_plant_id == plant_id, PlantGrowthRecord.user_id == user.id))
+    if not rec:
+        raise HTTPException(404, "记录不存在")
+    if data.record_date > date.today():
+        raise HTTPException(400, "记录日期不能晚于今天")
+    if data.record_date < plant.created_at.date():
+        raise HTTPException(400, "记录日期不能早于植物建档日期")
+    height_cm = data.height_cm
+    if height_cm is not None:
+        if not (0 <= height_cm <= 1000):
+            raise HTTPException(400, "株高需在 0-1000 之间")
+        height_cm = round(height_cm, 1)
+    note = (data.note or "").strip() or None
+    if note is not None and len(note) > 200:
+        raise HTTPException(400, "备注不能超过 200 字")
+    rec.record_date = data.record_date
+    rec.height_cm = height_cm
+    rec.note = note
+    db.commit(); db.refresh(rec)
+    return _growth_record_out(rec)
 
 
 @router.delete("/me/plants/{plant_id}/growth-records/{record_id}", status_code=204)

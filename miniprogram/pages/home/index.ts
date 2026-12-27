@@ -273,6 +273,7 @@ Page({
   goCarePlanList() { wx.navigateTo({ url: '/pages/care-plan/index' }); },
   goAiAssistant() { wx.navigateTo({ url: '/pages/ai-assistant/index' }); },
   goEnvironment() { wx.navigateTo({ url: '/pages/environment/index' }); },
+  goGrowthAlbum() { wx.navigateTo({ url: '/pages/growth-album/index' }); },
 
   openPlant(e: any) {
     const id = Number(e.currentTarget.dataset.id);
