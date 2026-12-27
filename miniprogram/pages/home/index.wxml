@@ -58,6 +58,40 @@
       <view class="quick-entry" bindtap="goEnvironment"><view class="qe-icon"><pm-icon name="home" tone="green" size="48"/></view><view class="qe-text">环境画像</view></view>
     </view>
 
+    <view wx:if="{{statsView}}" class="stats-card">
+      <view class="stats-head" bindtap="toggleStats">
+        <view class="stats-title">养护坚持度<text class="stats-sub"> 近 30 天</text></view>
+        <view class="stats-toggle">{{statsExpanded ? '收起' : '查看各株'}}</view>
+      </view>
+      <view class="stats-grid">
+        <view class="stat-cell"><view class="stat-num">{{statsView.rateText}}</view><view class="stat-label">完成率</view></view>
+        <view class="stat-cell"><view class="stat-num">{{statsView.streak}} 天</view><view class="stat-label">连续坚持</view></view>
+        <view class="stat-cell"><view class="stat-num">{{statsView.overdue}}</view><view class="stat-label">当前逾期</view></view>
+      </view>
+      <view class="stats-bar"><view class="stats-bar-fill" style="width: {{statsView.ratePct}}%"></view></view>
+      <view class="stats-hint">{{statsView.hint}}</view>
+      <view wx:if="{{statsExpanded}}" class="stats-detail">
+        <view class="stats-detail-title">各株完成情况</view>
+        <view wx:if="{{!statsView.plants.length}}" class="stats-empty">还没有在养植物</view>
+        <block wx:else>
+          <view class="stats-plant-row" wx:for="{{statsView.plants}}" wx:for-item="p" wx:key="id">
+            <image class="stats-plant-avatar" src="{{p.image}}" mode="aspectFill"/>
+            <view class="stats-plant-main">
+              <view class="stats-plant-name">{{p.nickname}}</view>
+              <view class="stats-plant-text">{{p.text}}</view>
+            </view>
+            <view class="stats-plant-rate">{{p.rateText}}</view>
+          </view>
+        </block>
+        <block wx:if="{{statsView.stages.length}}">
+          <view class="stats-detail-title">各阶段植物数</view>
+          <view class="stats-stages">
+            <view class="stage-chip" wx:for="{{statsView.stages}}" wx:for-item="st" wx:key="label">{{st.label}} {{st.count}}</view>
+          </view>
+        </block>
+      </view>
+    </view>
+
     <view wx:if="{{overdueCount>0}}" class="overdue-banner" bindtap="onOverdueTap">有 {{overdueCount}} 项养护已逾期，点击处理 ›</view>
 
     <view class="care-header">

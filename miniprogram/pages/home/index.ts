@@ -42,6 +42,9 @@ Page({
     senior: false,
     overdueCount: 0,
     catchingUp: false,
+    careStats: null as any,
+    statsView: null as any,
+    statsExpanded: false,
   },
 
   async onShow() {
@@ -85,19 +88,20 @@ Page({
       if (me && me.nickname) this.setData({ nickname: me.nickname });
       if (!status.completed) {
         const payload = { completed: false, taskGroups: [], saved: [], nickname: this.data.nickname };
-        this.setData({ ...payload, status: 'done', showRefreshBanner: false });
+        this.setData({ ...payload, status: 'done', showRefreshBanner: false, careStats: null, statsView: null });
         this.writeCache(payload);
         this.recomputeStats();
         this.updateBadge();
         return;
       }
-      const [saved, taskGroups] = await Promise.all([
+      const [saved, taskGroups, stats] = await Promise.all([
         request<any[]>('/me/recommendations/saved'),
         request<any[]>('/me/tasks'),
+        request<any>('/me/care/stats').catch(() => null),
       ]);
       const mapped = this.mapData(saved, taskGroups);
       const payload = { completed: true, taskGroups: mapped.taskGroups, saved: mapped.saved };
-      this.setData({ ...payload, status: 'done', showRefreshBanner: false });
+      this.setData({ ...payload, status: 'done', showRefreshBanner: false, careStats: stats, statsView: this.buildStatsView(stats) });
       this.writeCache(payload);
       this.recomputeStats();
       this.updateBadge();
@@ -213,6 +217,47 @@ Page({
     });
   },
 
+  buildStatsView(s: any) {
+    if (!s) return null;
+    const due = s.due_count || 0;
+    const overdue = s.open_overdue_count || 0;
+    const done = s.completed_count || 0;
+    let hint: string;
+    if (due === 0 && overdue === 0) hint = '近 30 天还没有应完成的养护任务，从今天开始记录吧';
+    else if (due === 0 && overdue > 0) hint = `近 30 天暂无完成记录，当前有 ${overdue} 项逾期待处理`;
+    else if (due > 0 && overdue > 0) hint = `近 30 天完成 ${done}/${due} 项，当前有 ${overdue} 项逾期待处理`;
+    else hint = `近 30 天完成 ${done}/${due} 项，继续保持`;
+    const plants = (s.by_plant || []).map((p: any) => ({
+      id: p.user_plant_id,
+      nickname: p.nickname,
+      image: imageFor(p.image_key || 'plant-default'),
+      text: p.due > 0 ? `完成 ${p.completed}/${p.due} 项` : '近 30 天暂无应完成',
+      rateText: p.due > 0 ? Math.round(p.rate) + '%' : '—',
+    }));
+    const stages = (s.stage_summary || []).filter((x: any) => x.count > 0).map((x: any) => ({ label: x.label, count: x.count }));
+    return {
+      due, done, overdue,
+      streak: s.streak_days || 0,
+      skipped: s.skipped_count || 0,
+      rateText: Math.round(s.completion_rate || 0) + '%',
+      ratePct: Math.max(0, Math.min(100, Math.round(s.completion_rate || 0))),
+      hint, plants, stages,
+    };
+  },
+
+  async loadStats() {
+    try {
+      const s = await request<any>('/me/care/stats');
+      this.setData({ careStats: s, statsView: this.buildStatsView(s) });
+    } catch (e) {
+      this.setData({ careStats: null, statsView: null });
+    }
+  },
+
+  toggleStats() {
+    this.setData({ statsExpanded: !this.data.statsExpanded });
+  },
+
   updateBadge() {
     try {
       const pendingCount = this.data.taskGroups.reduce((sum: number, g: any) =>
@@ -286,6 +331,7 @@ Page({
       try { wx.vibrateShort({ type: 'light' }); } catch (_) {}
       this.updateTask(id, { status: 'completed' });
       wx.showToast({ title: '已完成', icon: 'success' });
+      this.loadStats();
     } catch (error) {
       wx.showToast({ title: errorMessage(error, '操作失败'), icon: 'none' });
     } finally { this.setData({ processingTaskId: 0 }); }

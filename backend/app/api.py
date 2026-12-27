@@ -23,7 +23,8 @@ from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, 
                       WeatherAffectedTaskOut, WeatherDayOut, WeatherOverviewOut, WeatherRiskOut, WxacodeIn, WxacodeOut,
                       GardenPlanGenerateIn, GardenPlanGenerateOut, GardenPlanOut, GardenPlanSummaryOut,
                       GardenPlanApplyOut, GardenPlanApplyStatusOut,
-                      PlantCostOut, PlantCostIn, PlantPairRuleOut, PlantPairRuleIn, PlantPairRuleUpdateIn)
+                      PlantCostOut, PlantCostIn, PlantPairRuleOut, PlantPairRuleIn, PlantPairRuleUpdateIn,
+                      CareStatsPlantOut, CareStatsTypeOut, CareStageCountOut, CareStatsOut)
 from .services import garden_planner, garden_data, growth_stage, task_planner
 
 router = APIRouter(prefix="/api/v1")
@@ -575,6 +576,107 @@ def my_tasks(days: int | None = Query(None, ge=0, le=365), user: User = Depends(
     for group in groups.values():
         group.overdue_count = sum(1 for t in group.tasks if t.is_overdue)
     return list(groups.values())
+
+
+@router.get("/me/care/stats", response_model=CareStatsOut)
+def care_stats(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    now = datetime.now()
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    today_end = now.replace(hour=23, minute=59, second=59, microsecond=0)
+    window_start = today_start - timedelta(days=29)
+
+    plants = list(db.scalars(select(UserPlant).where(UserPlant.user_id == user.id, UserPlant.archived == False).order_by(UserPlant.id)).all())
+    plant_ids = [p.id for p in plants]
+    plant_map = {p.id: p for p in plants}
+    species_map = {p.species_id: db.get(PlantSpecies, p.species_id) for p in plants if p.species_id} if any(p.species_id for p in plants) else {}
+    contents = _contents(db, [p.species_id for p in plants if p.species_id])
+
+    # 窗口任务集合
+    window_tasks: list[CareTask] = []
+    if plant_ids:
+        window_tasks = list(db.scalars(select(CareTask).where(
+            CareTask.user_plant_id.in_(plant_ids),
+            CareTask.status != "cancelled",
+            CareTask.scheduled_at >= window_start,
+            CareTask.scheduled_at <= today_end,
+        )).all())
+
+    due_count = len(window_tasks)
+    completed_count = sum(1 for t in window_tasks if t.status == "completed")
+    skipped_count = sum(1 for t in window_tasks if t.status == "skipped")
+    completion_rate = 0.0 if due_count == 0 else round(100 * completed_count / due_count, 1)
+
+    # streak：全部非归档植物 completed 任务的完成日期集合
+    completed_dates: set = set()
+    if plant_ids:
+        all_completed = list(db.scalars(select(CareTask).where(
+            CareTask.user_plant_id.in_(plant_ids), CareTask.status == "completed")).all())
+        for t in all_completed:
+            d = (t.completed_at or t.scheduled_at).date()
+            if d <= now.date():
+                completed_dates.add(d)
+    streak_days = 0
+    today_date = now.date()
+    if today_date in completed_dates:
+        cursor = today_date
+        while cursor in completed_dates:
+            streak_days += 1
+            cursor -= timedelta(days=1)
+    elif (today_date - timedelta(days=1)) in completed_dates:
+        cursor = today_date - timedelta(days=1)
+        while cursor in completed_dates:
+            streak_days += 1
+            cursor -= timedelta(days=1)
+
+    # 逾期（不限窗口）
+    open_overdue_count = 0
+    if plant_ids:
+        open_overdue_count = db.scalar(select(func.count()).select_from(CareTask).where(
+            CareTask.user_plant_id.in_(plant_ids),
+            CareTask.status.in_(("pending", "postponed")),
+            CareTask.scheduled_at < today_start,
+        )) or 0
+
+    # by_plant（覆盖全部非归档植物）
+    due_by_plant: dict[int, int] = {p.id: 0 for p in plants}
+    completed_by_plant: dict[int, int] = {p.id: 0 for p in plants}
+    for t in window_tasks:
+        due_by_plant[t.user_plant_id] = due_by_plant.get(t.user_plant_id, 0) + 1
+        if t.status == "completed":
+            completed_by_plant[t.user_plant_id] = completed_by_plant.get(t.user_plant_id, 0) + 1
+    by_plant = []
+    for p in plants:
+        due = due_by_plant.get(p.id, 0)
+        completed = completed_by_plant.get(p.id, 0)
+        if p.species_id:
+            content = contents.get(p.species_id)
+            image_key = content.image_key if content else _IMAGE_MAP.get(p.species_id, "plant-default")
+        else:
+            image_key = "plant-default"
+        rate = 0.0 if due == 0 else round(100 * completed / due, 1)
+        by_plant.append(CareStatsPlantOut(user_plant_id=p.id, nickname=p.nickname, image_key=image_key,
+                                          due=due, completed=completed, rate=rate))
+
+    # by_care_type（固定 5 键）
+    by_care_type: dict[str, CareStatsTypeOut] = {}
+    for care_type in ("watering", "fertilizing", "pruning", "repotting", "setup"):
+        subset = [t for t in window_tasks if t.care_type == care_type]
+        by_care_type[care_type] = CareStatsTypeOut(due=len(subset), completed=sum(1 for t in subset if t.status == "completed"))
+
+    # stage_summary（固定 4 项，实时 compute_stage）
+    stage_order = [("settling", "缓苗期"), ("growing", "生长期"), ("dormant", "休眠期"), ("flowering", "花期")]
+    stage_counts = {s: 0 for s, _ in stage_order}
+    for p in plants:
+        species = species_map.get(p.species_id) if p.species_id else None
+        stage = growth_stage.compute_stage(p, species, now)["stage"]
+        stage_counts[stage] = stage_counts.get(stage, 0) + 1
+    stage_summary = [CareStageCountOut(stage=s, label=l, count=stage_counts[s]) for s, l in stage_order]
+
+    return CareStatsOut(
+        window_days=30, due_count=due_count, completed_count=completed_count, skipped_count=skipped_count,
+        completion_rate=completion_rate, streak_days=streak_days, open_overdue_count=open_overdue_count,
+        by_plant=by_plant, by_care_type=by_care_type, stage_summary=stage_summary,
+    )
 
 
 @router.post("/me/tasks/{task_id}/complete", response_model=TaskOut)

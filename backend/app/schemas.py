@@ -543,3 +543,36 @@ class GrowthRecordIn(BaseModel):
 
 class GrowthPhotoOut(BaseModel):
     url: str
+
+
+class CareStatsPlantOut(BaseModel):
+    user_plant_id: int
+    nickname: str
+    image_key: str = "plant-default"
+    due: int
+    completed: int
+    rate: float
+
+
+class CareStatsTypeOut(BaseModel):
+    due: int
+    completed: int
+
+
+class CareStageCountOut(BaseModel):
+    stage: str
+    label: str
+    count: int
+
+
+class CareStatsOut(BaseModel):
+    window_days: int
+    due_count: int
+    completed_count: int
+    skipped_count: int
+    completion_rate: float
+    streak_days: int
+    open_overdue_count: int
+    by_plant: list[CareStatsPlantOut]
+    by_care_type: dict[str, CareStatsTypeOut]
+    stage_summary: list[CareStageCountOut]
