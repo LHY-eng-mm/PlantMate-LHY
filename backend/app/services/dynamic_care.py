@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from backend.app.core.config import get_settings
 from backend.app.core.database import SessionLocal
-from backend.app.models import CareTask, PlantSpecies, TaskAdjustment, UserPlant
+from backend.app.models import CareTask, NotificationSetting, PlantSpecies, TaskAdjustment, UserPlant
 from backend.app.services import weather_factors
 
 WINDOW_DAYS = 2
@@ -67,7 +67,6 @@ def run_dynamic_care_adjust() -> dict:
     }
 
     from backend.app import api as api_module
-    w_today, w_tomorrow, _ = api_module._weather_days(settings.weather_city or "南宁", settings.weather_key)
 
     adjusted = 0
     errors = 0
@@ -81,6 +80,25 @@ def run_dynamic_care_adjust() -> dict:
             else:
                 species_map[plant.id] = None
 
+        # 收集涉及的 user_id，一次查询 NotificationSetting 建立 user_id -> city 映射
+        user_ids = {plant.user_id for plant in plants}
+        settings_by_user: dict[int, str] = {}
+        if user_ids:
+            rows = db.scalars(select(NotificationSetting).where(NotificationSetting.user_id.in_(user_ids))).all()
+            settings_by_user = {s.user_id: (s.city or "").strip() for s in rows if s.city}
+
+        def _city_for(uid: int) -> str:
+            city = settings_by_user.get(uid, "")
+            return city or settings.weather_city or "南宁"
+
+        # 按城市分组取天气：同轮同城只调一次 _weather_days
+        city_weather: dict[str, tuple] = {}
+
+        def _weather_for(city: str) -> tuple:
+            if city not in city_weather:
+                city_weather[city] = api_module._weather_days(city, settings.weather_key)
+            return city_weather[city]
+
         for plant in plants:
             try:
                 tasks = list(db.scalars(select(CareTask).where(
@@ -92,6 +110,8 @@ def run_dynamic_care_adjust() -> dict:
                 if not tasks:
                     continue
                 species = species_map.get(plant.id)
+                city = _city_for(plant.user_id)
+                w_today, w_tomorrow, _ = _weather_for(city)
                 factors = weather_factors.compute_factors(w_today, w_tomorrow, species=species, thresholds=thresholds)
                 for factor in factors:
                     if factor["type"] == "wind":
