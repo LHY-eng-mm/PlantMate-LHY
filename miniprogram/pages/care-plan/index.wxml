@@ -27,7 +27,7 @@
   </block>
 
   <block wx:elif="{{!allTasks.length}}">
-    <pm-state type="empty" title="还没有养护任务" desc="添加植物后会自动生成"/>
+    <pm-state type="empty" title="{{mode==='global' ? '近 30 天还没有养护任务' : '还没有养护任务'}}" desc="添加植物后会自动生成"/>
   </block>
 
   <block wx:else>

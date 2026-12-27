@@ -62,7 +62,7 @@ Page({
         const tasks = await request<any[]>(`/me/plants/${this.data.plantId}/tasks`);
         allTasks = tasks.map((t: any) => ({ ...t, user_plant_id: this.data.plantId, nickname: this.data.nickname }));
       } else {
-        const groups = await request<any[]>('/me/tasks');
+        const groups = await request<any[]>('/me/tasks?days=30');
         (groups || []).forEach((g: any) => {
           (g.tasks || []).forEach((t: any) => allTasks.push({ ...t, user_plant_id: g.user_plant_id, nickname: g.nickname }));
         });

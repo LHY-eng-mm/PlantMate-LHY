@@ -510,9 +510,11 @@ def update_user_plant(plant_id: int, data: UserPlantUpdateIn, user: User = Depen
 
 
 @router.get("/me/tasks", response_model=list[TaskGroupOut])
-def my_tasks(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def my_tasks(days: int | None = Query(None, ge=0, le=365), user: User = Depends(current_user), db: Session = Depends(get_db)):
     today_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
     today_end = datetime.now().replace(hour=23, minute=59, second=59, microsecond=0)
+    # days 缺省时维持原口径（仅截至今天）；全局养护日历传 days=30 可把时间窗口放宽到未来
+    upper = today_end + timedelta(days=days or 0)
     stmt = (
         select(CareTask)
         .join(UserPlant)
@@ -520,7 +522,7 @@ def my_tasks(user: User = Depends(current_user), db: Session = Depends(get_db)):
             UserPlant.user_id == user.id,
             UserPlant.archived == False,
             CareTask.status != "cancelled",
-            CareTask.scheduled_at <= today_end,
+            CareTask.scheduled_at <= upper,
             or_(CareTask.status.in_(("pending", "postponed")), CareTask.scheduled_at >= today_start),
         )
         .order_by(CareTask.scheduled_at)
