@@ -45,6 +45,7 @@ Page({
     careStats: null as any,
     statsView: null as any,
     statsExpanded: false,
+    nextTask: null as any,
   },
 
   async onShow() {
@@ -88,20 +89,21 @@ Page({
       if (me && me.nickname) this.setData({ nickname: me.nickname });
       if (!status.completed) {
         const payload = { completed: false, taskGroups: [], saved: [], nickname: this.data.nickname };
-        this.setData({ ...payload, status: 'done', showRefreshBanner: false, careStats: null, statsView: null });
+        this.setData({ ...payload, status: 'done', showRefreshBanner: false, careStats: null, statsView: null, nextTask: null });
         this.writeCache(payload);
         this.recomputeStats();
         this.updateBadge();
         return;
       }
-      const [saved, taskGroups, stats] = await Promise.all([
+      const [saved, taskGroups, stats, next] = await Promise.all([
         request<any[]>('/me/recommendations/saved'),
         request<any[]>('/me/tasks'),
         request<any>('/me/care/stats').catch(() => null),
+        request<any>('/me/tasks/next').catch(() => null),
       ]);
       const mapped = this.mapData(saved, taskGroups);
       const payload = { completed: true, taskGroups: mapped.taskGroups, saved: mapped.saved };
-      this.setData({ ...payload, status: 'done', showRefreshBanner: false, careStats: stats, statsView: this.buildStatsView(stats) });
+      this.setData({ ...payload, status: 'done', showRefreshBanner: false, careStats: stats, statsView: this.buildStatsView(stats), nextTask: this.buildNextTask(next) });
       this.writeCache(payload);
       this.recomputeStats();
       this.updateBadge();
@@ -256,6 +258,29 @@ Page({
 
   toggleStats() {
     this.setData({ statsExpanded: !this.data.statsExpanded });
+  },
+
+  buildNextTask(t: any) {
+    if (!t) return null;
+    const d = new Date(t.scheduled_at);
+    let dateText = '';
+    if (!isNaN(d.getTime())) dateText = `${d.getMonth() + 1}月${d.getDate()}日`;
+    return {
+      taskId: t.task_id,
+      plantId: t.user_plant_id,
+      nickname: t.nickname,
+      careType: t.care_type,
+      icon: CARE_ICON[t.care_type] || 'leaf',
+      label: CARE_LABEL[t.care_type] || '养护',
+      dateText,
+      dayText: (t.days_until <= 1) ? '明天' : `${t.days_until} 天后`,
+    };
+  },
+
+  goNextTask() {
+    const nt = this.data.nextTask;
+    if (!nt) return;
+    wx.navigateTo({ url: `/pages/care-plan/index?id=${nt.plantId}&nickname=${encodeURIComponent(nt.nickname)}` });
   },
 
   updateBadge() {

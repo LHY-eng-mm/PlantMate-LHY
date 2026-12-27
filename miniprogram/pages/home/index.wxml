@@ -138,6 +138,13 @@
 
     <pm-state wx:if="{{!taskGroups.length}}" type="empty" title="今天没有待办" desc="可以检查一下叶片，或看看养护日历"/>
 
+    <view wx:if="{{nextTask}}" class="next-task" bindtap="goNextTask">
+      <view class="next-task-icon"><pm-icon name="clock" tone="green" size="36"/></view>
+      <view class="next-task-main"><view class="next-task-label">下一次养护</view><view class="next-task-text">{{nextTask.dateText}} · {{nextTask.nickname}} · {{nextTask.label}}</view></view>
+      <view class="next-task-day">{{nextTask.dayText}}</view>
+      <pm-icon name="chevron-right" tone="gray" size="32"/>
+    </view>
+
     <view class="section-head">
       <view class="section-title">我的心愿单</view>
       <view class="more" bindtap="goRecommend">查看全部 ›</view>

@@ -24,7 +24,7 @@ from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, 
                       GardenPlanGenerateIn, GardenPlanGenerateOut, GardenPlanOut, GardenPlanSummaryOut,
                       GardenPlanApplyOut, GardenPlanApplyStatusOut,
                       PlantCostOut, PlantCostIn, PlantPairRuleOut, PlantPairRuleIn, PlantPairRuleUpdateIn,
-                      CareStatsPlantOut, CareStatsTypeOut, CareStageCountOut, CareStatsOut)
+                      CareStatsPlantOut, CareStatsTypeOut, CareStageCountOut, CareStatsOut, NextTaskOut)
 from .services import garden_planner, garden_data, growth_stage, task_planner
 
 router = APIRouter(prefix="/api/v1")
@@ -702,6 +702,27 @@ def care_stats(user: User = Depends(current_user), db: Session = Depends(get_db)
         window_days=30, due_count=due_count, completed_count=completed_count, skipped_count=skipped_count,
         completion_rate=completion_rate, streak_days=streak_days, open_overdue_count=open_overdue_count,
         by_plant=by_plant, by_care_type=by_care_type, stage_summary=stage_summary,
+    )
+
+
+@router.get("/me/tasks/next", response_model=NextTaskOut | None)
+def next_task(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    today_end = datetime.now().replace(hour=23, minute=59, second=59, microsecond=999999)
+    task = db.scalar(
+        select(CareTask).join(UserPlant).where(
+            UserPlant.user_id == user.id,
+            UserPlant.archived == False,
+            CareTask.status.in_(("pending", "postponed")),
+            CareTask.scheduled_at > today_end,
+        ).order_by(CareTask.scheduled_at.asc(), CareTask.id.asc()).limit(1)
+    )
+    if not task:
+        return None
+    plant = db.get(UserPlant, task.user_plant_id)
+    days_until = (task.scheduled_at.date() - datetime.now().date()).days
+    return NextTaskOut(
+        task_id=task.id, user_plant_id=task.user_plant_id, nickname=plant.nickname if plant else "",
+        care_type=task.care_type, scheduled_at=task.scheduled_at, days_until=days_until, note=task.note,
     )
 
 

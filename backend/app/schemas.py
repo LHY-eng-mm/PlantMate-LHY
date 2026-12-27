@@ -582,3 +582,13 @@ class CareStatsOut(BaseModel):
     by_plant: list[CareStatsPlantOut]
     by_care_type: dict[str, CareStatsTypeOut]
     stage_summary: list[CareStageCountOut]
+
+
+class NextTaskOut(BaseModel):
+    task_id: int
+    user_plant_id: int
+    nickname: str
+    care_type: str
+    scheduled_at: datetime
+    days_until: int
+    note: str | None = None
