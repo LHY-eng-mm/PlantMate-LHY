@@ -25,7 +25,7 @@ Page({
     nickname: '',
     view: 'week' as 'week' | 'month',
     selectedDate: '',
-    filter: 'all' as 'all' | 'pending' | 'completed',
+    filter: 'all' as 'all' | 'pending' | 'completed' | 'overdue',
     allTasks: [] as any[],
     weekDays: [] as any[],
     monthGrid: [] as any[],
@@ -126,9 +126,24 @@ Page({
     return { cells, label: `${year}年${month + 1}月` };
   },
 
+  isOverdueTask(t: any) {
+    if (t.is_overdue === true) return true;
+    if (t.status !== 'pending' && t.status !== 'postponed') return false;
+    const d = new Date(t.scheduled_at);
+    if (isNaN(d.getTime())) return false;
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    return d < todayStart;
+  },
+
   filterTasks(key: string) {
-    let list = this.data.allTasks.filter((t: any) => t.dateKey === key);
     const f = this.data.filter;
+    if (f === 'overdue') {
+      return this.data.allTasks
+        .filter((t: any) => this.isOverdueTask(t))
+        .sort((a: any, b: any) => new Date(a.scheduled_at).getTime() - new Date(b.scheduled_at).getTime());
+    }
+    let list = this.data.allTasks.filter((t: any) => t.dateKey === key);
     if (f === 'pending') list = list.filter((t: any) => t.status === 'pending' || t.status === 'postponed');
     else if (f === 'completed') list = list.filter((t: any) => t.status === 'completed' || t.status === 'skipped');
     return list;
@@ -187,7 +202,7 @@ Page({
     this.setData({ completingId: id });
     try {
       await request(`/me/tasks/${id}/complete`, 'POST');
-      this.setData({ allTasks: this.data.allTasks.map((t: any) => (t.id === id ? { ...t, status: 'completed' } : t)) });
+      this.setData({ allTasks: this.data.allTasks.map((t: any) => (t.id === id ? { ...t, status: 'completed', is_overdue: false, overdue_days: 0, catch_up_hint: '' } : t)) });
       this.rebuild();
     } catch (error) {
       wx.showToast({ title: errorMessage(error, '操作失败'), icon: 'none' });

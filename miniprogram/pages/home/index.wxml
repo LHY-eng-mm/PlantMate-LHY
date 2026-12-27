@@ -58,6 +58,8 @@
       <view class="quick-entry" bindtap="goEnvironment"><view class="qe-icon"><pm-icon name="home" tone="green" size="48"/></view><view class="qe-text">环境画像</view></view>
     </view>
 
+    <view wx:if="{{overdueCount>0}}" class="overdue-banner" bindtap="onOverdueTap">有 {{overdueCount}} 项养护已逾期，点击处理 ›</view>
+
     <view class="care-header">
       <text class="care-title">今日养护</text>
       <view class="count-pill {{pendingTotal>0?'has':'clear'}}">

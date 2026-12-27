@@ -17,6 +17,7 @@ from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, 
                       NotificationSettingOut, PlantListOut, PlantOut, PlantReminderIn, QuestionnaireIn, RecommendationCard,
                       RecommendationStatusOut, SubscribeAckIn, TaskGroupOut, TaskItem, TaskOut, TaskPostponeIn,
                       TaskSkipIn, TokenOut, UserOut, UserPlantCreate, UserPlantOut, UserPlantUpdateIn, UserUpdateIn, WechatLoginIn,
+                      TaskCatchUpIn, CatchUpOut,
                       PersonalizedCarePlanIn, PersonalizedCarePlanOut, AIConversationOut, AIConversationMessageOut, PlantAdminIn, PlantAdminOut,
                       WeatherAffectedTaskOut, WeatherDayOut, WeatherOverviewOut, WeatherRiskOut, WxacodeIn, WxacodeOut,
                       GardenPlanGenerateIn, GardenPlanGenerateOut, GardenPlanOut, GardenPlanSummaryOut,
@@ -200,6 +201,32 @@ def my_plants(user: User = Depends(current_user), db: Session = Depends(get_db))
     return [_build_user_plant_out(db, p) for p in items]
 
 
+def _overdue_payload(task: CareTask, now: datetime) -> dict:
+    """按 status + scheduled_at 判定逾期并生成提示文案。"""
+    if task.status not in ("pending", "postponed"):
+        return {"is_overdue": False, "overdue_days": 0, "catch_up_hint": ""}
+    today = now.date()
+    scheduled_date = task.scheduled_at.date()
+    overdue_days = (today - scheduled_date).days
+    if overdue_days <= 0:
+        return {"is_overdue": False, "overdue_days": 0, "catch_up_hint": ""}
+    hints = {
+        "watering": f"已逾期 {overdue_days} 天，建议先摸土再浇透",
+        "fertilizing": f"已逾期 {overdue_days} 天，建议按当前生长阶段决定是否补肥",
+        "pruning": f"已逾期 {overdue_days} 天，建议先清理枯黄叶并整理株形",
+        "repotting": f"已逾期 {overdue_days} 天，建议先检查根系与盆土再决定是否换盆",
+        "setup": f"已逾期 {overdue_days} 天，建议尽快确认摆放位置的光照与通风",
+    }
+    return {"is_overdue": True, "overdue_days": overdue_days,
+            "catch_up_hint": hints.get(task.care_type, f"已逾期 {overdue_days} 天，建议今天补做或跳过本次")}
+
+
+def _task_item(task: CareTask, now: datetime) -> TaskItem:
+    base = TaskItem.model_validate(task)
+    payload = _overdue_payload(task, now)
+    return base.model_copy(update=payload)
+
+
 @router.get("/me/plants/{plant_id}/tasks", response_model=list[TaskItem])
 def plant_tasks(plant_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     plant = db.scalar(select(UserPlant).where(UserPlant.id == plant_id, UserPlant.user_id == user.id))
@@ -207,7 +234,8 @@ def plant_tasks(plant_id: int, user: User = Depends(current_user), db: Session =
     tasks = list(db.scalars(
         select(CareTask).where(CareTask.user_plant_id == plant_id, CareTask.status != "cancelled").order_by(CareTask.scheduled_at)
     ).all())
-    return [TaskItem.model_validate(t) for t in tasks]
+    now = datetime.now()
+    return [_task_item(t, now) for t in tasks]
 
 
 @router.post("/me/plants/{plant_id}/stage/refresh", response_model=UserPlantOut)
@@ -440,6 +468,7 @@ def my_tasks(user: User = Depends(current_user), db: Session = Depends(get_db)):
                     task.note = note; setup_updated = True
     if setup_updated: db.commit()
     groups: dict[int, TaskGroupOut] = {}
+    now = datetime.now()
     for task in tasks:
         plant = plants_map.get(task.user_plant_id)
         if not plant: continue
@@ -447,7 +476,9 @@ def my_tasks(user: User = Depends(current_user), db: Session = Depends(get_db)):
             content = contents.get(plant.species_id) if plant.species_id else None
             image_key = content.image_key if content else _IMAGE_MAP.get(plant.species_id, "plant-default")
             groups[plant.id] = TaskGroupOut(user_plant_id=plant.id, nickname=plant.nickname, image_key=image_key, tasks=[])
-        groups[plant.id].tasks.append(TaskItem.model_validate(task))
+        groups[plant.id].tasks.append(_task_item(task, now))
+    for group in groups.values():
+        group.overdue_count = sum(1 for t in group.tasks if t.is_overdue)
     return list(groups.values())
 
 
@@ -477,6 +508,61 @@ def skip_task(task_id: int, data: TaskSkipIn, user: User = Depends(current_user)
     task.status = "skipped"
     if data.reason: task.note = data.reason
     db.commit(); db.refresh(task); return task
+
+
+@router.post("/me/tasks/catch-up", response_model=CatchUpOut)
+def catch_up_tasks(data: TaskCatchUpIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if data.strategy not in ("today", "merge", "skip"):
+        raise HTTPException(400, "不支持的追赶方式")
+    ids = list(dict.fromkeys(data.task_ids))
+    if not ids:
+        raise HTTPException(400, "请选择要追赶的任务")
+    if len(ids) > 50:
+        raise HTTPException(400, "一次最多处理 50 条任务")
+
+    tasks = list(db.scalars(
+        select(CareTask).join(UserPlant).where(CareTask.id.in_(ids), UserPlant.user_id == user.id).with_for_update()
+    ).all())
+    found_ids = {t.id for t in tasks}
+    if len(found_ids) != len(ids):
+        raise HTTPException(404, "任务不存在")
+
+    today_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    for t in tasks:
+        if t.status not in ("pending", "postponed") or t.scheduled_at >= today_start:
+            raise HTTPException(409, "仅逾期任务可以追赶")
+
+    # 按 (user_plant_id, care_type) 分组，组内按 (scheduled_at, id) 升序
+    groups: dict[tuple[int, str], list[CareTask]] = {}
+    for t in tasks:
+        groups.setdefault((t.user_plant_id, t.care_type), []).append(t)
+    for k in groups:
+        groups[k].sort(key=lambda t: (t.scheduled_at, t.id))
+
+    today_0900 = datetime.now().replace(hour=9, minute=0, second=0, microsecond=0)
+    success_ids: list[int] = []
+    cancelled_ids: list[int] = []
+    unchanged_ids: list[int] = []
+
+    if data.strategy == "skip":
+        for t in tasks:
+            t.status = "skipped"
+            success_ids.append(t.id)
+    else:
+        for k, group in groups.items():
+            if data.strategy == "merge" and len(group) <= 1:
+                unchanged_ids.append(group[0].id)
+                continue
+            keep = group[0]
+            keep.scheduled_at = today_0900
+            keep.status = "pending"
+            success_ids.append(keep.id)
+            for t in group[1:]:
+                t.status = "cancelled"
+                cancelled_ids.append(t.id)
+
+    db.commit()
+    return CatchUpOut(strategy=data.strategy, success_ids=success_ids, cancelled_ids=cancelled_ids, unchanged_ids=unchanged_ids)
 
 
 # ===== 气象风险横幅（7C）=====

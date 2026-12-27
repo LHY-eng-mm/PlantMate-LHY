@@ -170,6 +170,9 @@ class TaskItem(BaseModel):
     status: str
     note: str | None
     completed_at: datetime | None
+    is_overdue: bool = False
+    overdue_days: int = 0
+    catch_up_hint: str = ""
 
 
 class TaskGroupOut(BaseModel):
@@ -177,6 +180,19 @@ class TaskGroupOut(BaseModel):
     nickname: str
     image_key: str
     tasks: list[TaskItem]
+    overdue_count: int = 0
+
+
+class TaskCatchUpIn(BaseModel):
+    task_ids: list[int]
+    strategy: str
+
+
+class CatchUpOut(BaseModel):
+    strategy: str
+    success_ids: list[int] = []
+    cancelled_ids: list[int] = []
+    unchanged_ids: list[int] = []
 
 
 class TaskPostponeIn(BaseModel):

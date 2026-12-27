@@ -40,6 +40,8 @@ Page({
     pct: 100,
     overviewStatus: '',
     senior: false,
+    overdueCount: 0,
+    catchingUp: false,
   },
 
   async onShow() {
@@ -168,6 +170,46 @@ Page({
       pendingTotal, allDone,
       pendingCount: pending, doneCount: done, postponedCount: postponed, skippedCount: skipped,
       todayTotal, todayDone: done, pct, overviewStatus,
+    });
+    // 逾期统计（追加，不改既有公式）
+    let overdueCount = 0;
+    this.data.taskGroups.forEach((g: any) => {
+      (g.tasks || []).forEach((t: any) => { if (this.isOverdueTask(t)) overdueCount++; });
+    });
+    this.setData({ overdueCount });
+  },
+
+  isOverdueTask(t: any) {
+    if (t.status !== 'pending' && t.status !== 'postponed') return false;
+    const d = new Date(t.scheduled_at);
+    if (isNaN(d.getTime())) return false;
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    return d < todayStart;
+  },
+
+  async onOverdueTap() {
+    if (this.data.catchingUp) return;
+    const ids: number[] = [];
+    this.data.taskGroups.forEach((g: any) => {
+      (g.tasks || []).forEach((t: any) => { if (this.isOverdueTask(t)) ids.push(t.id); });
+    });
+    if (!ids.length) return;
+    wx.showActionSheet({
+      itemList: ['今天补做', '同类合并', '跳过本次'],
+      success: async (res) => {
+        const strategy = res.tapIndex === 0 ? 'today' : res.tapIndex === 1 ? 'merge' : 'skip';
+        this.setData({ catchingUp: true });
+        try {
+          await request('/me/tasks/catch-up', 'POST', { task_ids: ids, strategy });
+          wx.showToast({ title: '已处理', icon: 'success' });
+          await this.refresh();
+        } catch (error) {
+          wx.showToast({ title: errorMessage(error, '处理失败'), icon: 'none' });
+        } finally {
+          this.setData({ catchingUp: false });
+        }
+      },
     });
   },
 

@@ -71,11 +71,12 @@
       <view class="fchip {{filter==='all'?'active':''}}" data-f="all" bindtap="setFilter">全部</view>
       <view class="fchip {{filter==='pending'?'active':''}}" data-f="pending" bindtap="setFilter">待办</view>
       <view class="fchip {{filter==='completed'?'active':''}}" data-f="completed" bindtap="setFilter">已完成</view>
+      <view class="fchip {{filter==='overdue'?'active':''}}" data-f="overdue" bindtap="setFilter">逾期</view>
     </view>
 
     <!-- 当日任务 -->
     <block wx:if="{{!dayTasks.length}}">
-      <pm-state type="empty" title="{{filter==='all' ? '这一天没有养护安排' : '当前筛选下没有任务'}}" desc="{{filter==='all' ? '可以看看其他日期' : '切换筛选看看其他状态'}}" secondaryText="回到今天" bind:secondary="backToday"/>
+      <pm-state type="empty" title="{{filter==='overdue' ? '当前没有逾期任务' : (filter==='all' ? '这一天没有养护安排' : '当前筛选下没有任务')}}" desc="{{filter==='overdue' ? '养护节奏保持得不错' : (filter==='all' ? '可以看看其他日期' : '切换筛选看看其他状态')}}" secondaryText="回到今天" bind:secondary="backToday"/>
     </block>
     <block wx:else>
       <view class="task-card {{item.status==='completed'||item.status==='skipped'?'done':''}}" wx:for="{{dayTasks}}" wx:key="id">
@@ -85,10 +86,12 @@
           <view wx:if="{{item.note}}" class="task-note">{{item.note}}</view>
           <view class="task-meta">
             <text class="task-time">{{item.timeLabel}}</text>
+            <text wx:if="{{filter==='overdue'}}" class="task-time">{{item.dateKey}}</text>
             <text wx:if="{{mode==='global' && item.nickname}}" class="task-nickname">{{item.nickname}}</text>
           </view>
           <view wx:if="{{item.status==='postponed'}}" class="tag postponed">已延期</view>
           <view wx:if="{{item.status==='skipped'}}" class="tag skipped">已跳过</view>
+          <view wx:if="{{item.is_overdue}}" class="tag overdue">已逾期 {{item.overdue_days}} 天</view>
         </view>
         <view wx:if="{{item.status==='pending'||item.status==='postponed'}}" class="complete-btn" data-id="{{item.id}}" catchtap="complete">完成</view>
         <view wx:elif="{{item.status==='completed'}}" class="done-check"><pm-icon name="check" tone="green" size="32"/></view>

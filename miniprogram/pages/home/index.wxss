@@ -1,4 +1,6 @@
 .refresh-banner{display:flex;align-items:center;justify-content:center;height:72rpx;background:var(--pm-warning-bg);color:var(--pm-warning);font-size:26rpx;border-radius:16rpx;margin-bottom:20rpx}
+.overdue-banner{display:flex;align-items:center;justify-content:center;height:80rpx;background:var(--pm-warning-bg);color:var(--pm-warning);font-size:28rpx;font-weight:700;border-radius:16rpx;margin-bottom:20rpx}
+.page.senior .overdue-banner{font-size:32rpx!important;height:96rpx}
 
 .guide-card{background:#FFFFFF;border-radius:24rpx;padding:32rpx;box-shadow:var(--pm-shadow-card)}
 .guide-title{font-size:44rpx;font-weight:800;color:var(--pm-title)}
