@@ -114,6 +114,7 @@
             <image wx:if="{{item.photo}}" class="tl-photo" src="{{item.photo}}" mode="aspectFill" data-url="{{item.photo}}" bindtap="previewGrowth"/>
             <view class="tl-info">
               <view class="tl-date">{{item.date}}</view>
+              <view wx:if="{{item.stageLabel}}" class="tl-stage">{{item.stageLabel}}</view>
               <view wx:if="{{item.height}}" class="tl-height">株高 {{item.height}} cm</view>
               <view wx:if="{{item.note}}" class="tl-note">{{item.note}}</view>
             </view>
@@ -121,7 +122,7 @@
         </view>
       </view>
     </block>
-    <view class="album-foot">成长记录目前保存在本机</view>
+    <view class="album-foot">{{growthOffline ? '网络不可用，成长记录暂存在本机' : '成长记录已云端同步，换设备也能查看'}}</view>
   </block>
 
   <view class="bottom-space"></view>
@@ -150,7 +151,7 @@
         <textarea class="field-textarea" placeholder="记录这一天的变化" value="{{recordNote}}" bindinput="onNoteInput" maxlength="200"/>
       </view>
       <view wx:if="{{recordError}}" class="record-error">{{recordError}}</view>
-      <view class="save-btn" bindtap="saveRecord">保存记录</view>
+      <view class="save-btn {{savingRecord ? 'disabled' : ''}}" bindtap="saveRecord">{{savingRecord ? '保存中…' : '保存记录'}}</view>
     </view>
   </view>
 </view>

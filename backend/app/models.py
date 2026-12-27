@@ -286,3 +286,16 @@ class PlantPairRule(Base):
     score_delta: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class PlantGrowthRecord(Base):
+    __tablename__ = "plant_growth_records"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), index=True)
+    user_plant_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("user_plants.id"), index=True)
+    record_date: Mapped[date] = mapped_column(Date)
+    photo_url: Mapped[str | None] = mapped_column(String(512))
+    height_cm: Mapped[float | None] = mapped_column(Double)
+    note: Mapped[str | None] = mapped_column(String(255))
+    stage: Mapped[str | None] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

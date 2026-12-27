@@ -1,4 +1,4 @@
-﻿from datetime import datetime, timedelta
+﻿from datetime import date, datetime, timedelta
 import json
 import time as _time
 import uuid
@@ -11,13 +11,14 @@ from .core.config import get_settings
 from .core.database import SessionLocal, get_db
 from .core.security import create_token, verify_password
 from .dependencies import current_admin, current_user, current_user_optional
-from .models import (AIConversation, AIConversationMessage, AdminUser, CareTask, EnvironmentProfile, GardenPlanItem, GardenPlanScheme, NotificationSetting, PersonalizedCarePlan, PlantCostCatalog, PlantPairRule, PlantRecommendationCard,
+from .models import (AIConversation, AIConversationMessage, AdminUser, CareTask, EnvironmentProfile, GardenPlanItem, GardenPlanScheme, NotificationSetting, PersonalizedCarePlan, PlantCostCatalog, PlantGrowthRecord, PlantPairRule, PlantRecommendationCard,
                      PlantSpecies, QuestionnaireOption, QuestionnaireQuestion, RecommendationAlgorithmConfig, RecommendationProfile, SavedRecommendation, User, UserPlant)
 from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, EnvironmentProfileOut, NotificationSettingIn,
                       NotificationSettingOut, PlantListOut, PlantOut, PlantReminderIn, QuestionnaireIn, RecommendationCard,
                       RecommendationStatusOut, SubscribeAckIn, TaskGroupOut, TaskItem, TaskOut, TaskPostponeIn,
                       TaskSkipIn, TokenOut, UserOut, UserPlantCreate, UserPlantOut, UserPlantUpdateIn, UserUpdateIn, WechatLoginIn,
                       TaskCatchUpIn, CatchUpOut,
+                      GrowthRecordOut, GrowthRecordIn, GrowthPhotoOut,
                       PersonalizedCarePlanIn, PersonalizedCarePlanOut, AIConversationOut, AIConversationMessageOut, PlantAdminIn, PlantAdminOut,
                       WeatherAffectedTaskOut, WeatherDayOut, WeatherOverviewOut, WeatherRiskOut, WxacodeIn, WxacodeOut,
                       GardenPlanGenerateIn, GardenPlanGenerateOut, GardenPlanOut, GardenPlanSummaryOut,
@@ -394,6 +395,98 @@ async def upload_plant_photo(plant_id: int, file: UploadFile = File(...), user: 
     plant.photo_url = f"/uploads/plants/{filename}"
     db.commit(); db.refresh(plant)
     return _build_user_plant_out(db, plant)
+
+
+def _stage_label(stage: str) -> str:
+    return {"settling": "缓苗期", "growing": "生长期", "dormant": "休眠期", "flowering": "花期"}.get(stage, "")
+
+
+def _growth_record_out(rec: PlantGrowthRecord) -> GrowthRecordOut:
+    return GrowthRecordOut(
+        id=rec.id, record_date=rec.record_date, photo_url=rec.photo_url, height_cm=rec.height_cm,
+        note=rec.note, stage=rec.stage or "", stage_label=_stage_label(rec.stage or ""), created_at=rec.created_at,
+    )
+
+
+def _ensure_owned_plant(db: Session, plant_id: int, user: User) -> UserPlant:
+    plant = db.scalar(select(UserPlant).where(UserPlant.id == plant_id, UserPlant.user_id == user.id))
+    if not plant:
+        raise HTTPException(404, "植物不存在")
+    return plant
+
+
+@router.post("/me/plants/{plant_id}/growth-photo", response_model=GrowthPhotoOut)
+async def upload_growth_photo(plant_id: int, file: UploadFile = File(...), user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _ensure_owned_plant(db, plant_id, user)
+    if file.content_type not in ("image/jpeg", "image/png", "image/jpg"):
+        raise HTTPException(400, "只支持 JPG/PNG 图片")
+    content = await file.read()
+    if len(content) > 5 * 1024 * 1024:
+        raise HTTPException(400, "图片不能超过 5MB")
+    ext = "png" if file.content_type == "image/png" else "jpg"
+    filename = f"growth_{plant_id}_{int(datetime.now().timestamp() * 1000)}.{ext}"
+    upload_dir = Path(get_settings().upload_dir) / "growth"
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    (upload_dir / filename).write_bytes(content)
+    return GrowthPhotoOut(url=f"/uploads/growth/{filename}")
+
+
+@router.post("/me/plants/{plant_id}/growth-records", response_model=GrowthRecordOut, status_code=201)
+def create_growth_record(plant_id: int, data: GrowthRecordIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    plant = _ensure_owned_plant(db, plant_id, user)
+    record_date = data.record_date or date.today()
+    if record_date > date.today():
+        raise HTTPException(400, "记录日期不能晚于今天")
+    if record_date < plant.created_at.date():
+        raise HTTPException(400, "记录日期不能早于植物建档日期")
+    photo_url = (data.photo_url or "").strip() or None
+    if photo_url is not None:
+        import re
+        if not re.match(r"^/uploads/growth/[A-Za-z0-9_.-]+$", photo_url):
+            raise HTTPException(400, "照片地址不合法")
+    height_cm = data.height_cm
+    if height_cm is not None:
+        if not (0 <= height_cm <= 1000):
+            raise HTTPException(400, "株高需在 0-1000 之间")
+        height_cm = round(height_cm, 1)
+    note = (data.note or "").strip() or None
+    if note is not None and len(note) > 200:
+        raise HTTPException(400, "备注不能超过 200 字")
+    species = db.get(PlantSpecies, plant.species_id) if plant.species_id else None
+    stage = _sync_plant_stage(db, plant, species, commit=False)["stage"]
+    rec = PlantGrowthRecord(
+        user_id=user.id, user_plant_id=plant_id, record_date=record_date,
+        photo_url=photo_url, height_cm=height_cm, note=note, stage=stage,
+    )
+    db.add(rec); db.commit(); db.refresh(rec)
+    return _growth_record_out(rec)
+
+
+@router.get("/me/plants/{plant_id}/growth-records", response_model=list[GrowthRecordOut])
+def list_growth_records(plant_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _ensure_owned_plant(db, plant_id, user)
+    records = list(db.scalars(select(PlantGrowthRecord).where(
+        PlantGrowthRecord.user_plant_id == plant_id, PlantGrowthRecord.user_id == user.id)
+        .order_by(PlantGrowthRecord.record_date.desc(), PlantGrowthRecord.created_at.desc(), PlantGrowthRecord.id.desc())).all())
+    return [_growth_record_out(r) for r in records]
+
+
+@router.delete("/me/plants/{plant_id}/growth-records/{record_id}", status_code=204)
+def delete_growth_record(plant_id: int, record_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _ensure_owned_plant(db, plant_id, user)
+    rec = db.scalar(select(PlantGrowthRecord).where(
+        PlantGrowthRecord.id == record_id, PlantGrowthRecord.user_plant_id == plant_id, PlantGrowthRecord.user_id == user.id))
+    if not rec:
+        raise HTTPException(404, "记录不存在")
+    if rec.photo_url and rec.photo_url.startswith("/uploads/growth/"):
+        try:
+            file_path = Path(get_settings().upload_dir) / "growth" / Path(rec.photo_url).name
+            if file_path.exists():
+                file_path.unlink()
+        except OSError:
+            pass
+    db.delete(rec); db.commit()
+    return Response(status_code=204)
 
 
 @router.delete("/me/plants/{plant_id}", status_code=204)

@@ -1,4 +1,4 @@
-import { ensureLogin, errorMessage, request } from '../../utils/api';
+import { ensureLogin, errorMessage, request, apiOrigin, authHeader, fileUrl } from '../../utils/api';
 import { applySenior } from '../../utils/senior';
 
 const CARE_COLOR: Record<string, string> = {
@@ -39,6 +39,8 @@ Page({
     recordHeight: '',
     recordNote: '',
     recordError: '',
+    growthOffline: false,
+    savingRecord: false,
   },
 
   onLoad(options: any) {
@@ -211,11 +213,27 @@ Page({
     }
   },
 
-  loadGrowth() {
+  async loadGrowth() {
     if (this.data.mode !== 'plant') return;
-    const raw = wx.getStorageSync('pm_growth_' + this.data.plantId);
-    const list = Array.isArray(raw) ? raw.slice().sort((a: any, b: any) => (b.createdAt || 0) - (a.createdAt || 0)) : [];
-    this.setData({ growthRecords: list });
+    try {
+      await ensureLogin();
+      const list = await request<any[]>(`/me/plants/${this.data.plantId}/growth-records`);
+      const mapped = (list || []).map((r: any) => ({
+        id: r.id,
+        date: r.date,
+        photo: r.photo ? fileUrl(r.photo) : '',
+        height: r.height == null ? '' : String(r.height),
+        note: r.note || '',
+        createdAt: Date.parse(r.createdAt) || 0,
+        stage: r.stage || '',
+        stageLabel: r.stageLabel || '',
+      }));
+      this.setData({ growthRecords: mapped, growthOffline: false });
+    } catch (err) {
+      const raw = wx.getStorageSync('pm_growth_' + this.data.plantId);
+      const list = Array.isArray(raw) ? raw.slice().sort((a: any, b: any) => (b.createdAt || 0) - (a.createdAt || 0)) : [];
+      this.setData({ growthRecords: list, growthOffline: true });
+    }
   },
 
   setSegment(e: any) {
@@ -243,38 +261,107 @@ Page({
   onHeightInput(e: any) { this.setData({ recordHeight: e.detail.value }); },
   onNoteInput(e: any) { this.setData({ recordNote: e.detail.value }); },
 
-  saveRecord() {
+  async saveRecord() {
+    if (this.data.savingRecord) return;
     if (!this.data.recordPhoto) {
       this.setData({ recordError: '请先选一张照片' });
       return;
     }
+    const heightRaw = (this.data.recordHeight || '').trim();
+    let heightNum: number | null = null;
+    if (heightRaw !== '') {
+      heightNum = Number(heightRaw);
+      if (!isFinite(heightNum) || heightNum < 0 || heightNum > 1000) {
+        this.setData({ recordError: '株高请输入 0-1000 之间的数字' });
+        return;
+      }
+    }
+    const note = (this.data.recordNote || '').trim();
+    this.setData({ savingRecord: true, recordError: '' });
     const plantId = this.data.plantId;
-    const record: any = {
-      id: Date.now(),
-      date: dateKey(new Date()),
-      photo: this.data.recordPhoto,
-      height: this.data.recordHeight,
-      note: this.data.recordNote,
-      createdAt: Date.now(),
-    };
     try {
-      const saved = wx.getFileSystemManager().saveFileSync(this.data.recordPhoto);
-      record.photo = saved;
-    } catch (error) {
-      // 保存失败时退回临时路径，仍可展示
+      // ① 上传照片
+      const uploaded: any = await new Promise((resolve, reject) => {
+        wx.uploadFile({
+          url: apiOrigin() + `/me/plants/${plantId}/growth-photo`,
+          filePath: this.data.recordPhoto,
+          name: 'file',
+          header: authHeader(),
+          success: (res: any) => {
+            try {
+              const data = JSON.parse(res.data || '{}');
+              if (res.statusCode < 400 && data.url) resolve(data);
+              else reject({ statusCode: res.statusCode, detail: (data && data.detail) || '' });
+            } catch (e) {
+              reject({ statusCode: res.statusCode, detail: '' });
+            }
+          },
+          fail: () => reject({ statusCode: 0, detail: '' }),
+        });
+      });
+      // ② 创建记录
+      await request(`/me/plants/${plantId}/growth-records`, 'POST', {
+        record_date: dateKey(new Date()),
+        photo_url: uploaded.url,
+        height_cm: heightNum,
+        note: note || null,
+      });
+      // ③ 本地兜底镜像
+      const record: any = {
+        id: Date.now(),
+        date: dateKey(new Date()),
+        photo: this.data.recordPhoto,
+        height: heightRaw,
+        note: note,
+        createdAt: Date.now(),
+      };
+      try {
+        const saved = wx.getFileSystemManager().saveFileSync(this.data.recordPhoto);
+        record.photo = saved;
+      } catch (e) {}
+      try {
+        const key = 'pm_growth_' + plantId;
+        const raw = wx.getStorageSync(key);
+        const list = Array.isArray(raw) ? raw : [];
+        list.push(record);
+        wx.setStorageSync(key, list);
+      } catch (e) {}
+      this.setData({ recordSheetVisible: false, growthOffline: false });
+      await this.loadGrowth();
+    } catch (error: any) {
+      const statusCode = error && error.statusCode;
+      if (statusCode >= 400 && statusCode < 500 && statusCode !== 401) {
+        this.setData({ recordError: (error && error.detail) || '保存失败，请重试' });
+        return;
+      }
+      // 回退旧本地保存逻辑
+      const record: any = {
+        id: Date.now(),
+        date: dateKey(new Date()),
+        photo: this.data.recordPhoto,
+        height: heightRaw,
+        note: note,
+        createdAt: Date.now(),
+      };
+      try {
+        const saved = wx.getFileSystemManager().saveFileSync(this.data.recordPhoto);
+        record.photo = saved;
+      } catch (e) {}
+      const key = 'pm_growth_' + plantId;
+      const raw = wx.getStorageSync(key);
+      const list = Array.isArray(raw) ? raw : [];
+      list.push(record);
+      try {
+        wx.setStorageSync(key, list);
+      } catch (e) {
+        wx.showToast({ title: '保存失败，请重试', icon: 'none' });
+        return;
+      }
+      this.setData({ recordSheetVisible: false, growthOffline: true });
+      await this.loadGrowth();
+    } finally {
+      this.setData({ savingRecord: false });
     }
-    const key = 'pm_growth_' + plantId;
-    const raw = wx.getStorageSync(key);
-    const list = Array.isArray(raw) ? raw : [];
-    list.push(record);
-    try {
-      wx.setStorageSync(key, list);
-    } catch (error) {
-      wx.showToast({ title: '保存失败，请重试', icon: 'none' });
-      return;
-    }
-    this.setData({ recordSheetVisible: false });
-    this.loadGrowth();
   },
 
   previewGrowth(e: any) {

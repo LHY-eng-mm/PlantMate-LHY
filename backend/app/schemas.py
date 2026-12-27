@@ -520,3 +520,26 @@ class GardenPlanApplyStatusOut(BaseModel):
     planted_count: int = Field(alias="plantedCount")
     missing_count: int = Field(alias="missingCount")
     task_count: int = Field(alias="taskCount")
+
+
+class GrowthRecordOut(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    id: int
+    record_date: date = Field(alias="date")
+    photo_url: str | None = Field(default=None, alias="photo")
+    height_cm: float | None = Field(default=None, alias="height")
+    note: str | None = None
+    stage: str = ""
+    stage_label: str = Field(default="", alias="stageLabel")
+    created_at: datetime = Field(alias="createdAt")
+
+
+class GrowthRecordIn(BaseModel):
+    record_date: date | None = None
+    photo_url: str | None = None
+    height_cm: float | None = None
+    note: str | None = None
+
+
+class GrowthPhotoOut(BaseModel):
+    url: str

@@ -51,3 +51,21 @@ DROP PROCEDURE IF EXISTS `pm_add_column_if_not_exists`;
 -- ----------------------------------------------------------------------------
 UPDATE `user_plants` SET `growth_stage` = 'settling' WHERE `growth_stage` IS NULL OR `growth_stage` = '';
 UPDATE `user_plants` SET `stage_started_at` = `created_at` WHERE `stage_started_at` IS NULL;
+
+-- ----------------------------------------------------------------------------
+-- 3) 成长相册云端持久化表（C4，幂等）
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `plant_growth_records` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `user_id` bigint NOT NULL,
+  `user_plant_id` bigint NOT NULL,
+  `record_date` date NOT NULL,
+  `photo_url` varchar(512) DEFAULT NULL,
+  `height_cm` double DEFAULT NULL,
+  `note` varchar(255) DEFAULT NULL,
+  `stage` varchar(16) DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `ix_plant_growth_records_user_id` (`user_id`),
+  KEY `ix_plant_growth_records_user_plant_id` (`user_plant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
