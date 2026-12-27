@@ -11,6 +11,9 @@ const CARE_ACTION: Record<string, string> = {
   repotting: '换盆：检查根系并更换合适盆土',
   setup: '摆放检查：确认光照与通风条件',
 };
+const CARE_LABEL: Record<string, string> = {
+  watering: '浇水', fertilizing: '施肥', pruning: '修剪', repotting: '换盆', setup: '检查摆放位置',
+};
 const WEEK_LABELS = ['一', '二', '三', '四', '五', '六', '日'];
 
 function pad(n: number) { return String(n).padStart(2, '0'); }
@@ -42,6 +45,7 @@ Page({
     growthOffline: false,
     savingRecord: false,
     editingRecordId: 0,
+    nextPlan: null as any,
   },
 
   onLoad(options: any) {
@@ -164,12 +168,61 @@ Page({
   rebuild() {
     const sel = this.data.selectedDate;
     const month = this.buildMonth(sel);
+    const dayTasks = this.filterTasks(sel);
+    const nextPlan = (dayTasks.length === 0 && this.data.filter === 'all') ? this.buildNextPlan(sel) : null;
     this.setData({
       weekDays: this.buildWeek(sel),
       monthGrid: month.cells,
       monthLabel: month.label,
-      dayTasks: this.filterTasks(sel),
+      dayTasks,
+      nextPlan,
     });
+  },
+
+  daysFromToday(key: string) {
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const target = parseKey(key);
+    target.setHours(0, 0, 0, 0);
+    const ms = target.getTime() - todayStart.getTime();
+    return Math.round(ms / (24 * 60 * 60 * 1000));
+  },
+
+  buildNextPlan(selKey: string) {
+    const todayKey = dateKey(new Date());
+    const base = selKey > todayKey ? selKey : todayKey;
+    const future = this.data.allTasks
+      .filter((t: any) => (t.status === 'pending' || t.status === 'postponed') && t.dateKey > base)
+      .sort((a: any, b: any) => {
+        const da = new Date(a.scheduled_at).getTime();
+        const db = new Date(b.scheduled_at).getTime();
+        return da === db ? (a.id - b.id) : (da - db);
+      });
+    if (!future.length) return null;
+    const targetKey = future[0].dateKey;
+    const targets = future.filter((t: any) => t.dateKey === targetKey);
+    const items = targets.slice(0, 3).map((t: any) => ({
+      id: t.id,
+      color: t.color,
+      name: (this.data.mode === 'global' && t.nickname ? `${t.nickname} · ` : '') + (CARE_LABEL[t.care_type] || '养护'),
+      timeLabel: t.timeLabel,
+    }));
+    const more = targets.length - items.length;
+    const diff = this.daysFromToday(targetKey);
+    const d = parseKey(targetKey);
+    return {
+      date: targetKey,
+      dateText: `${d.getMonth() + 1}月${d.getDate()}日`,
+      dayText: diff <= 1 ? '明天' : `${diff} 天后`,
+      items,
+      more,
+    };
+  },
+
+  goNextPlan() {
+    if (!this.data.nextPlan) return;
+    this.setData({ selectedDate: this.data.nextPlan.date, filter: 'all' });
+    this.rebuild();
   },
 
   selectDate(e: any) {

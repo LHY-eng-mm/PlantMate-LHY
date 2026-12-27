@@ -77,6 +77,24 @@
     <!-- 当日任务 -->
     <block wx:if="{{!dayTasks.length}}">
       <pm-state type="empty" title="{{filter==='overdue' ? '当前没有逾期任务' : (filter==='all' ? '这一天没有养护安排' : '当前筛选下没有任务')}}" desc="{{filter==='overdue' ? '养护节奏保持得不错' : (filter==='all' ? '可以看看其他日期' : '切换筛选看看其他状态')}}" secondaryText="回到今天" bind:secondary="backToday"/>
+      <view wx:if="{{nextPlan}}" class="next-plan" bindtap="goNextPlan">
+        <view class="np-head">
+          <pm-icon name="clock" tone="green" size="36"/>
+          <view class="np-title">下一步规划</view>
+          <view class="np-date">{{nextPlan.dateText}}</view>
+          <view wx:if="{{nextPlan.dayText}}" class="np-day">{{nextPlan.dayText}}</view>
+          <pm-icon name="chevron-right" tone="gray" size="32"/>
+        </view>
+        <view class="np-items">
+          <view class="np-item" wx:for="{{nextPlan.items}}" wx:for-item="it" wx:key="id">
+            <view class="np-dot" style="background:{{it.color}}"></view>
+            <view class="np-name">{{it.name}}</view>
+            <view class="np-time">{{it.timeLabel}}</view>
+          </view>
+        </view>
+        <view wx:if="{{nextPlan.more > 0}}" class="np-more">还有 {{nextPlan.more}} 项</view>
+        <view class="np-foot">点击查看当天安排</view>
+      </view>
     </block>
     <block wx:else>
       <view class="task-card {{item.status==='completed'||item.status==='skipped'?'done':''}}" wx:for="{{dayTasks}}" wx:key="id">

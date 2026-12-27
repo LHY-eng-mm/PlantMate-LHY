@@ -108,3 +108,23 @@
 .page.senior .edit-link{font-size:28rpx!important}
 .page.senior .edit-hint{font-size:26rpx!important}
 .page.senior .delete-btn{font-size:32rpx!important}
+
+.next-plan{background:#FFFFFF;border-radius:24rpx;padding:20rpx 24rpx;margin-top:20rpx;box-shadow:var(--pm-shadow-card)}
+.np-head{display:flex;align-items:center;gap:12rpx;min-height:56rpx}
+.np-title{font-size:28rpx;font-weight:700;color:var(--pm-text);flex-shrink:0}
+.np-date{font-size:26rpx;color:var(--pm-text);margin-left:auto}
+.np-day{flex-shrink:0;display:inline-flex;align-items:center;height:44rpx;padding:0 16rpx;border-radius:999rpx;background:var(--pm-primary-soft);color:var(--pm-primary-deep);font-size:24rpx}
+.np-items{display:flex;flex-direction:column;margin-top:12rpx}
+.np-item{display:flex;align-items:center;gap:12rpx;min-height:48rpx}
+.np-dot{width:12rpx;height:12rpx;border-radius:50%;flex-shrink:0}
+.np-name{flex:1;min-width:0;font-size:26rpx;color:var(--pm-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.np-time{flex-shrink:0;font-size:24rpx;color:var(--pm-text-3)}
+.np-more{font-size:24rpx;color:var(--pm-text-3);margin-top:8rpx}
+.np-foot{font-size:24rpx;color:var(--pm-text-3);margin-top:12rpx}
+
+.page.senior .np-title{font-size:32rpx!important}
+.page.senior .np-date{font-size:30rpx!important}
+.page.senior .np-day{font-size:28rpx!important}
+.page.senior .np-name{font-size:30rpx!important}
+.page.senior .np-time{font-size:28rpx!important}
+.page.senior .np-more,.page.senior .np-foot{font-size:28rpx!important}
