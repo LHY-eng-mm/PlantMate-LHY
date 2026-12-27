@@ -37,6 +37,13 @@ CALL pm_add_column_if_not_exists('user_plants', 'growth_stage', "varchar(16) NOT
 CALL pm_add_column_if_not_exists('user_plants', 'stage_started_at', "datetime NULL DEFAULT NULL COMMENT '当前阶段开始时间'");
 CALL pm_add_column_if_not_exists('user_plants', 'last_health_check_at', "datetime NULL DEFAULT NULL COMMENT '最近一次健康检查时间'");
 
+-- ----------------------------------------------------------------------------
+-- 1b) care_tasks 追加任务来源与阶段系数三列（C2）
+-- ----------------------------------------------------------------------------
+CALL pm_add_column_if_not_exists('care_tasks', 'planned_stage', "varchar(16) NULL DEFAULT NULL COMMENT '生成时生长阶段'");
+CALL pm_add_column_if_not_exists('care_tasks', 'cycle_factor', "double NULL DEFAULT NULL COMMENT '生成时周期系数'");
+CALL pm_add_column_if_not_exists('care_tasks', 'source', "varchar(24) NULL DEFAULT NULL COMMENT '任务来源'");
+
 DROP PROCEDURE IF EXISTS `pm_add_column_if_not_exists`;
 
 -- ----------------------------------------------------------------------------

@@ -22,7 +22,7 @@ from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, 
                       GardenPlanGenerateIn, GardenPlanGenerateOut, GardenPlanOut, GardenPlanSummaryOut,
                       GardenPlanApplyOut, GardenPlanApplyStatusOut,
                       PlantCostOut, PlantCostIn, PlantPairRuleOut, PlantPairRuleIn, PlantPairRuleUpdateIn)
-from .services import garden_planner, garden_data, growth_stage
+from .services import garden_planner, garden_data, growth_stage, task_planner
 
 router = APIRouter(prefix="/api/v1")
 
@@ -219,6 +219,25 @@ def refresh_plant_stage(plant_id: int, user: User = Depends(current_user), db: S
     return _build_user_plant_out(db, plant)
 
 
+@router.post("/me/plants/{plant_id}/tasks/regenerate")
+def regenerate_plant_tasks(plant_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    plant = db.scalar(select(UserPlant).where(UserPlant.id == plant_id, UserPlant.user_id == user.id))
+    if not plant: raise HTTPException(404, "植物不存在")
+    species = db.get(PlantSpecies, plant.species_id) if plant.species_id else None
+    _sync_plant_stage(db, plant, species, commit=False)
+    result = task_planner.regenerate_plant_tasks(db, plant, species)
+    db.commit()
+    return {
+        "plant_id": plant.id,
+        "stage": result["stage"],
+        "stage_label": result["stage_label"],
+        "removed": result["removed"],
+        "created": result["created_total"],
+        "setup_created": result["setup_created"],
+        "by_type": result["by_type"],
+    }
+
+
 @router.put("/me/plants/{plant_id}/reminder", response_model=UserPlantOut)
 def update_plant_reminder(plant_id: int, data: PlantReminderIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     plant = db.scalar(select(UserPlant).where(UserPlant.id == plant_id, UserPlant.user_id == user.id))
@@ -249,12 +268,9 @@ def save_personal_care(plant_id: int, data: PersonalizedCarePlanIn, user: User =
         plan = PersonalizedCarePlan(user_plant_id=plant_id); db.add(plan)
     for key, value in data.model_dump().items(): setattr(plan, key, value)
     db.execute(delete(CareTask).where(CareTask.user_plant_id == plant_id, CareTask.status.in_(("pending", "postponed"))))
-    now = datetime.now().replace(hour=9, minute=0, second=0, microsecond=0)
-    for care_type, days in (("watering", data.watering_days), ("fertilizing", data.fertilizing_days), ("pruning", data.pruning_days), ("repotting", data.repotting_days)):
-        if days:
-            for offset in range(days, min(days * 4, 365) + 1, days):
-                db.add(CareTask(user_plant_id=plant_id, care_type=care_type, scheduled_at=now + timedelta(days=offset), status="pending",
-                                note=f"个性化计划：每 {days} 天进行一次"))
+    db.flush()
+    species = db.get(PlantSpecies, plant.species_id) if plant.species_id else None
+    task_planner.plan_for(db, plant, species, plan=plan, include_setup=False)
     db.commit()
     return PersonalizedCarePlanOut(enabled=True, **data.model_dump())
 
@@ -274,65 +290,18 @@ def delete_personal_care(plant_id: int, user: User = Depends(current_user), db: 
 
 
 def _generate_care_tasks(db: Session, user_plant: UserPlant, species: PlantSpecies) -> None:
-    now = datetime.now().replace(hour=9, minute=0, second=0, microsecond=0)
-    has_setup = db.scalar(select(CareTask.id).where(
-        CareTask.user_plant_id == user_plant.id, CareTask.care_type == "setup", CareTask.status != "cancelled"))
-    if not has_setup:
-        db.add(CareTask(
-            user_plant_id=user_plant.id, care_type="setup", scheduled_at=now, status="pending",
-            note=_setup_instruction(user_plant, species),
-        ))
-    interval = max(3, (species.water_interval_min_days + species.water_interval_max_days) // 2)
-    existing_dates = {
-        t.scheduled_at.date()
-        for t in db.scalars(
-            select(CareTask).where(CareTask.user_plant_id == user_plant.id, CareTask.care_type == "watering", CareTask.status != "cancelled")
-        ).all()
-    }
-    day_offset = interval
-    while day_offset <= 28:
-        scheduled_at = now + timedelta(days=day_offset)
-        if scheduled_at.date() not in existing_dates:
-            db.add(CareTask(user_plant_id=user_plant.id, care_type="watering", scheduled_at=scheduled_at, status="pending"))
-            existing_dates.add(scheduled_at.date())
-        day_offset += interval
+    task_planner.plan_for(db, user_plant, species, plan=None)
     db.commit()
 
 
 def _generate_generic_care_tasks(db: Session, user_plant: UserPlant) -> None:
-    now = datetime.now().replace(hour=9, minute=0, second=0, microsecond=0)
-    has_setup = db.scalar(select(CareTask.id).where(
-        CareTask.user_plant_id == user_plant.id, CareTask.care_type == "setup", CareTask.status != "cancelled"))
-    if not has_setup:
-        db.add(CareTask(
-            user_plant_id=user_plant.id, care_type="setup", scheduled_at=now, status="pending",
-            note=f"将{user_plant.nickname}放在{user_plant.location_name}通风处，先避开暴晒并观察叶片状态",
-        ))
-    existing_dates = {t.scheduled_at.date() for t in db.scalars(select(CareTask).where(
-        CareTask.user_plant_id == user_plant.id, CareTask.care_type == "watering", CareTask.status != "cancelled")).all()}
-    for day_offset in (10, 20):
-        scheduled_at = now + timedelta(days=day_offset)
-        if scheduled_at.date() not in existing_dates:
-            db.add(CareTask(
-                user_plant_id=user_plant.id, care_type="watering", scheduled_at=scheduled_at, status="pending",
-                note="暂无标准浇水周期，建议按盆土干湿手动判断",
-            ))
+    task_planner.plan_for(db, user_plant, None, plan=None)
     db.commit()
 
 
 def _setup_instruction(user_plant: UserPlant, species: PlantSpecies) -> str:
     """将知识库光照等级转成用户可执行的首次摆放任务。"""
-    level = (species.light_level or "").lower()
-    location = user_plant.location_name or "摆放位置"
-    if "sun" in level or "direct" in level:
-        guide = "放到每天能获得充足直射阳光的位置，盛夏正午注意遮阴"
-    elif "bright" in level:
-        guide = "放在靠窗的明亮散射光处，避免盛夏正午长时间暴晒"
-    elif "low" in level:
-        guide = "放在明亮通风处，避免强烈直射阳光；光线过暗时移近窗边"
-    else:
-        guide = "放在有柔和散射光、空气流通的位置，避免强烈直射阳光"
-    return f"{species.common_name}：请放在{location}，{guide}"
+    return task_planner.setup_instruction(user_plant, species)
 
 
 @router.post("/me/plants", response_model=UserPlantOut, status_code=201)

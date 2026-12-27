@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, JSON, Numeric, String, Text, func
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, Double, ForeignKey, Integer, JSON, Numeric, String, Text, func
 from sqlalchemy.dialects.mysql import TINYINT
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .core.database import Base
@@ -78,6 +78,9 @@ class CareTask(Base):
     note: Mapped[str | None] = mapped_column(String(255))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime)
     reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    planned_stage: Mapped[str | None] = mapped_column(String(16))
+    cycle_factor: Mapped[float | None] = mapped_column(Double)
+    source: Mapped[str | None] = mapped_column(String(24))
 
 
 class PersonalizedCarePlan(Base):
