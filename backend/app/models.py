@@ -64,6 +64,7 @@ class UserPlant(Base):
     growth_stage: Mapped[str] = mapped_column(String(16), nullable=False, default="settling", server_default="settling")
     stage_started_at: Mapped[datetime | None] = mapped_column(DateTime)
     last_health_check_at: Mapped[datetime | None] = mapped_column(DateTime)
+    stage_notified_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     species: Mapped[PlantSpecies | None] = relationship()
 
@@ -222,6 +223,7 @@ class NotificationSetting(Base):
     start_time: Mapped[str] = mapped_column(String(5), default="09:00")
     end_time: Mapped[str] = mapped_column(String(5), default="21:00")
     advance_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    last_overdue_reminder_at: Mapped[datetime | None] = mapped_column(DateTime)
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
 

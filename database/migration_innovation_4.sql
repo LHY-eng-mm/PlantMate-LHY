@@ -69,3 +69,36 @@ CREATE TABLE IF NOT EXISTS `plant_growth_records` (
   KEY `ix_plant_growth_records_user_id` (`user_id`),
   KEY `ix_plant_growth_records_user_plant_id` (`user_plant_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ----------------------------------------------------------------------------
+-- 4) 主动式服务：逾期二次提醒 + 生长阶段切换提醒（C6，幂等）
+-- ----------------------------------------------------------------------------
+DELIMITER $$
+
+DROP PROCEDURE IF EXISTS `pm_add_column_if_not_exists`$$
+
+CREATE PROCEDURE `pm_add_column_if_not_exists`(
+    IN p_table VARCHAR(64),
+    IN p_column VARCHAR(64),
+    IN p_definition VARCHAR(512)
+)
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = p_table
+          AND COLUMN_NAME = p_column
+    ) THEN
+        SET @pm_ddl = CONCAT('ALTER TABLE `', p_table, '` ADD COLUMN `', p_column, '` ', p_definition);
+        PREPARE pm_stmt FROM @pm_ddl;
+        EXECUTE pm_stmt;
+        DEALLOCATE PREPARE pm_stmt;
+    END IF;
+END$$
+
+DELIMITER ;
+
+CALL pm_add_column_if_not_exists('notification_settings', 'last_overdue_reminder_at', "datetime NULL DEFAULT NULL COMMENT '最近一次逾期二次提醒成功发送时间'");
+CALL pm_add_column_if_not_exists('user_plants', 'stage_notified_at', "datetime NULL DEFAULT NULL COMMENT '最近一次阶段切换提醒处理时间'");
+
+DROP PROCEDURE IF EXISTS `pm_add_column_if_not_exists`;

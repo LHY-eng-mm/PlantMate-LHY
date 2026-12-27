@@ -4,7 +4,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from .api import router, run_reminder_scan
+from .api import router, run_reminder_scan, run_care_lifecycle_scan
 from .core.config import get_settings
 from .core.database import Base, engine
 from . import models
@@ -16,6 +16,7 @@ scheduler = BackgroundScheduler()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     scheduler.add_job(run_reminder_scan, "interval", minutes=5, id="care_reminder_scan", replace_existing=True)
+    scheduler.add_job(run_care_lifecycle_scan, "interval", hours=6, id="care_lifecycle_scan", replace_existing=True)
     scheduler.start()
     yield
     scheduler.shutdown(wait=False)

@@ -2262,7 +2262,7 @@ def _truncate(text: str, limit: int = 20) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-_CARE_TYPE_LABEL = {"watering": "浇水", "setup": "检查摆放位置"}
+_CARE_TYPE_LABEL = {"watering": "浇水", "setup": "检查摆放位置", "overdue": "逾期提醒", "stage": "生长阶段"}
 
 
 def _send_care_reminder(openid: str, plant_name: str, care_type: str, remark: str, remind_time: datetime) -> bool:
@@ -2306,6 +2306,26 @@ def run_reminder_scan() -> None:
             user = db.get(User, setting.user_id)
             if not user:
                 continue
+            # ---- 逾期二次提醒（每用户每天最多一次） ----
+            today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+            overdue_count = db.scalar(
+                select(func.count()).select_from(CareTask).join(UserPlant).where(
+                    UserPlant.user_id == user.id,
+                    UserPlant.archived == False,
+                    UserPlant.reminder_enabled == True,
+                    CareTask.status.in_(("pending", "postponed")),
+                    CareTask.scheduled_at < today_start,
+                    CareTask.reminder_sent_at.is_not(None),
+                )
+            ) or 0
+            if overdue_count > 0:
+                already_sent_today = setting.last_overdue_reminder_at is not None and setting.last_overdue_reminder_at.date() == now.date()
+                if not already_sent_today:
+                    sent = _send_care_reminder(user.openid, "你的植物", "overdue", f"有 {overdue_count} 项养护逾期，建议今天补做", now)
+                    if sent:
+                        setting.last_overdue_reminder_at = now
+                        db.commit()
+            # ---- 原到期首次提醒分支（保持不变） ----
             due_before = now + timedelta(minutes=setting.advance_minutes)
             tasks = db.scalars(
                 select(CareTask).join(UserPlant).where(
@@ -2324,5 +2344,52 @@ def run_reminder_scan() -> None:
                 if sent:
                     task.reminder_sent_at = now
                     db.commit()
+    finally:
+        db.close()
+
+
+def run_care_lifecycle_scan() -> None:
+    """生长阶段切换扫描：同步阶段、重排任务、推送阶段提醒。
+    main.py 里用 APScheduler 每 6 小时调用一次。"""
+    db = SessionLocal()
+    try:
+        now = datetime.now()
+        current_hm = now.strftime("%H:%M")
+        plants = list(db.scalars(select(UserPlant).where(UserPlant.archived == False).order_by(UserPlant.id)).all())
+        user_ids = {p.user_id for p in plants}
+        users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(user_ids))).all()} if user_ids else {}
+        settings = {s.user_id: s for s in db.scalars(select(NotificationSetting).where(NotificationSetting.user_id.in_(user_ids))).all()} if user_ids else {}
+        for plant in plants:
+            species = db.get(PlantSpecies, plant.species_id) if plant.species_id else None
+            old_stage = plant.growth_stage
+            result = _sync_plant_stage(db, plant, species, now=now, commit=False)
+            changed = old_stage != result["stage"]
+
+            if changed:
+                if plant.stage_notified_at is None:
+                    plant.stage_notified_at = now - timedelta(seconds=1)
+                task_planner.regenerate_plant_tasks(db, plant, species, now=now)
+            elif plant.stage_notified_at is None:
+                # 存量植物：初始化 stage_notified_at，不推送不重排
+                plant.stage_notified_at = plant.stage_started_at or now
+
+            # 阶段提醒判定
+            pending = plant.stage_notified_at is not None and plant.stage_started_at is not None and plant.stage_notified_at < plant.stage_started_at
+            if not pending:
+                continue
+            user = users.get(plant.user_id)
+            if not user:
+                plant.stage_notified_at = plant.stage_started_at
+                continue
+            setting = settings.get(plant.user_id)
+            if (not setting) or (not setting.enabled) or (not setting.subscribed) or (not plant.reminder_enabled):
+                plant.stage_notified_at = plant.stage_started_at
+                continue
+            if not (setting.start_time <= current_hm <= setting.end_time):
+                continue  # 保持 pending，时段内再发
+            sent = _send_care_reminder(user.openid, plant.nickname, "stage", f"进入{result['label']}，养护节奏已调整", now)
+            if sent:
+                plant.stage_notified_at = now
+        db.commit()
     finally:
         db.close()
