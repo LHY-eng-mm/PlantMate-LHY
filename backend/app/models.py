@@ -61,6 +61,9 @@ class UserPlant(Base):
     reminder_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
     source_scheme_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
+    growth_stage: Mapped[str] = mapped_column(String(16), nullable=False, default="settling", server_default="settling")
+    stage_started_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_health_check_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     species: Mapped[PlantSpecies | None] = relationship()
 

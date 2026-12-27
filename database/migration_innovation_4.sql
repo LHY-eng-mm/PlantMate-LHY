@@ -1,0 +1,46 @@
+-- ============================================================================
+-- migration_innovation_4.sql
+-- 「个性化植物档案」升级为带生长阶段的全周期档案（C1）
+-- 幂等：仿 migration_innovation_1b.sql 的 information_schema 判定 + 预处理语句，
+--       可重复执行不报错；仅追加列 + 回填，不改既有列、不改 source_scheme_id。
+-- ============================================================================
+
+DELIMITER $$
+
+DROP PROCEDURE IF EXISTS `pm_add_column_if_not_exists`$$
+
+CREATE PROCEDURE `pm_add_column_if_not_exists`(
+    IN p_table VARCHAR(64),
+    IN p_column VARCHAR(64),
+    IN p_definition VARCHAR(512)
+)
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = p_table
+          AND COLUMN_NAME = p_column
+    ) THEN
+        SET @pm_ddl = CONCAT('ALTER TABLE `', p_table, '` ADD COLUMN `', p_column, '` ', p_definition);
+        PREPARE pm_stmt FROM @pm_ddl;
+        EXECUTE pm_stmt;
+        DEALLOCATE PREPARE pm_stmt;
+    END IF;
+END$$
+
+DELIMITER ;
+
+-- ----------------------------------------------------------------------------
+-- 1) user_plants 追加生长阶段三列
+-- ----------------------------------------------------------------------------
+CALL pm_add_column_if_not_exists('user_plants', 'growth_stage', "varchar(16) NOT NULL DEFAULT 'settling' COMMENT '生长阶段 settling/growing/dormant/flowering'");
+CALL pm_add_column_if_not_exists('user_plants', 'stage_started_at', "datetime NULL DEFAULT NULL COMMENT '当前阶段开始时间'");
+CALL pm_add_column_if_not_exists('user_plants', 'last_health_check_at', "datetime NULL DEFAULT NULL COMMENT '最近一次健康检查时间'");
+
+DROP PROCEDURE IF EXISTS `pm_add_column_if_not_exists`;
+
+-- ----------------------------------------------------------------------------
+-- 2) 回填（幂等）：growth_stage 空值归一 settling；stage_started_at 回填 created_at
+-- ----------------------------------------------------------------------------
+UPDATE `user_plants` SET `growth_stage` = 'settling' WHERE `growth_stage` IS NULL OR `growth_stage` = '';
+UPDATE `user_plants` SET `stage_started_at` = `created_at` WHERE `stage_started_at` IS NULL;

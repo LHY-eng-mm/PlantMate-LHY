@@ -139,6 +139,11 @@ class UserPlantOut(BaseModel):
     water_interval_max_days: int | None = None
     fertilizer_frequency: str
     personalized_care: bool = False
+    growth_stage: str = "settling"
+    stage_label: str = ""
+    stage_tip: str = ""
+    stage_started_at: datetime | None = None
+    last_health_check_at: datetime | None = None
 
 
 class PersonalizedCarePlanIn(BaseModel):

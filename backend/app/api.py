@@ -22,7 +22,7 @@ from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, 
                       GardenPlanGenerateIn, GardenPlanGenerateOut, GardenPlanOut, GardenPlanSummaryOut,
                       GardenPlanApplyOut, GardenPlanApplyStatusOut,
                       PlantCostOut, PlantCostIn, PlantPairRuleOut, PlantPairRuleIn, PlantPairRuleUpdateIn)
-from .services import garden_planner, garden_data
+from .services import garden_planner, garden_data, growth_stage
 
 router = APIRouter(prefix="/api/v1")
 
@@ -140,6 +140,23 @@ def plant_recommendation_card(plant_id: int, user: User | None = Depends(current
 _IMAGE_MAP = {1: "pothos", 2: "spider", 5: "monstera", 8: "money-tree"}
 
 
+def _sync_plant_stage(db: Session, plant: UserPlant, species: PlantSpecies | None, now: datetime | None = None, commit: bool = True) -> dict:
+    """按当前日期同步生长阶段；仅阶段变化时回写 growth_stage/stage_started_at，不动其他字段。"""
+    now = now or datetime.now()
+    result = growth_stage.compute_stage(plant, species, now)
+    changed = False
+    if plant.growth_stage != result["stage"]:
+        plant.growth_stage = result["stage"]
+        plant.stage_started_at = now
+        changed = True
+    elif plant.stage_started_at is None:
+        plant.stage_started_at = plant.created_at or now
+        changed = True
+    if changed and commit:
+        db.commit()
+    return result
+
+
 def _build_user_plant_out(db: Session, p: UserPlant) -> UserPlantOut:
     species_name = None
     image_key = "plant-default"
@@ -147,6 +164,7 @@ def _build_user_plant_out(db: Session, p: UserPlant) -> UserPlantOut:
     water_interval_max_days = None
     fertilizer_frequency = "生长期每 3–4 周施一次薄肥，秋冬减少或暂停"
     personal_plan = db.scalar(select(PersonalizedCarePlan).where(PersonalizedCarePlan.user_plant_id == p.id))
+    species = None
     if p.species_id:
         species = db.get(PlantSpecies, p.species_id)
         if species:
@@ -159,6 +177,7 @@ def _build_user_plant_out(db: Session, p: UserPlant) -> UserPlantOut:
                 fertilizer_frequency = "春夏每 4–6 周施一次低浓度肥，休眠期暂停"
     species_name = species_name or p.custom_species_name or "自定义植物"
     care_days = max(0, (datetime.now().date() - p.created_at.date()).days)
+    stage = _sync_plant_stage(db, p, species, commit=True)
     return UserPlantOut(
         id=p.id, species_id=p.species_id, species_name=species_name, nickname=p.nickname,
         location_name=p.location_name, acquired_on=p.acquired_on, health_status=p.health_status,
@@ -167,6 +186,8 @@ def _build_user_plant_out(db: Session, p: UserPlant) -> UserPlantOut:
         water_interval_min_days=water_interval_min_days, water_interval_max_days=water_interval_max_days,
         fertilizer_frequency=fertilizer_frequency,
         personalized_care=personal_plan is not None,
+        growth_stage=stage["stage"], stage_label=stage["label"], stage_tip=stage["tip"],
+        stage_started_at=p.stage_started_at, last_health_check_at=p.last_health_check_at,
     )
 
 
@@ -187,6 +208,15 @@ def plant_tasks(plant_id: int, user: User = Depends(current_user), db: Session =
         select(CareTask).where(CareTask.user_plant_id == plant_id, CareTask.status != "cancelled").order_by(CareTask.scheduled_at)
     ).all())
     return [TaskItem.model_validate(t) for t in tasks]
+
+
+@router.post("/me/plants/{plant_id}/stage/refresh", response_model=UserPlantOut)
+def refresh_plant_stage(plant_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    plant = db.scalar(select(UserPlant).where(UserPlant.id == plant_id, UserPlant.user_id == user.id))
+    if not plant: raise HTTPException(404, "植物不存在")
+    species = db.get(PlantSpecies, plant.species_id) if plant.species_id else None
+    _sync_plant_stage(db, plant, species, commit=True)
+    return _build_user_plant_out(db, plant)
 
 
 @router.put("/me/plants/{plant_id}/reminder", response_model=UserPlantOut)
@@ -340,6 +370,7 @@ def _create_user_plant_record(db: Session, user_id: int, species_id: int | None,
         location_name=location_name, acquired_on=acquired_on,
         custom_species_name=custom_species_name,
         source_scheme_id=source_scheme_id,
+        growth_stage="settling", stage_started_at=datetime.now(), last_health_check_at=None,
     )
     db.add(item); db.commit(); db.refresh(item)
     if species:
