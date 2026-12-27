@@ -39,3 +39,12 @@
 .plan-dot.water{background:#4BB6E8}
 .plan-dot.fertilizer{background:#F3AE43}
 .plant-plan-off{margin-top:8rpx;font-size:24rpx;color:var(--pm-text-3)}
+
+.city-row{display:flex;align-items:center;justify-content:space-between;margin-top:16rpx;padding:0 4rpx}
+.city-label{font-size:26rpx;color:var(--pm-text-2)}
+.city-value{font-size:28rpx;color:var(--pm-text);font-weight:600}
+.city-arrow{margin-left:8rpx;color:var(--pm-text-3)}
+.city-reset{margin-top:12rpx;font-size:24rpx;color:var(--pm-primary);text-align:right}
+.page.senior .city-label{font-size:30rpx!important}
+.page.senior .city-value{font-size:32rpx!important}
+.page.senior .city-reset{font-size:28rpx!important}

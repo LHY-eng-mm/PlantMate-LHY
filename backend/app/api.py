@@ -859,9 +859,9 @@ def catch_up_tasks(data: TaskCatchUpIn, user: User = Depends(current_user), db: 
 # ===== 气象风险横幅（7C）=====
 _WEATHER_CACHE: dict[str, dict] = {}
 _WEATHER_CACHE_TTL = 30 * 60  # 30 分钟
-_QWEATHER_URL = "https://devapi.qweather.com/v7/weather/3d"
-_GEO_URL = "https://geoapi.qweather.com/v2/city/lookup"
-_LOCATION_FALLBACK: dict[str, str] = {"南宁": "101300501"}
+_GEO_COORD_CACHE: dict[str, dict] = {}
+_GEO_COORD_CACHE_TTL = 30 * 24 * 60 * 60  # 30 天
+_CITY_FALLBACK_COORD: dict[str, tuple[float, float]] = {"南宁": (22.82402, 108.32001)}
 
 
 def _demo_weather_days() -> tuple[WeatherDayOut, WeatherDayOut]:
@@ -880,43 +880,97 @@ def _parse_wind(scale: object) -> int:
 
 def _parse_weather_day(raw: dict) -> WeatherDayOut | None:
     try:
+        daytime = raw.get("daytime") or {}
+        nighttime = raw.get("nighttime") or {}
+        text = (daytime.get("condition") or {}).get("text") or "多云"
+        temp_min = int(float(raw.get("temperatureMin", {}).get("value", 0) or 0))
+        temp_max = int(float(raw.get("temperatureMax", {}).get("value", 0) or 0))
+        day_wind = daytime.get("wind") or {}
+        night_wind = nighttime.get("wind") or {}
+        wind_level = max(_parse_wind(day_wind.get("scale")), _parse_wind(night_wind.get("scale")))
+        day_precip = float((daytime.get("precipitation") or {}).get("amount", {}).get("value", 0) or 0)
+        night_precip = float((nighttime.get("precipitation") or {}).get("amount", {}).get("value", 0) or 0)
+        rain_mm = day_precip + night_precip
         return WeatherDayOut(
-            text=str(raw.get("textDay") or raw.get("text_day") or "多云"),
-            temp_min=int(float(raw.get("tempMin") or raw.get("temp_min") or 0)),
-            temp_max=int(float(raw.get("tempMax") or raw.get("temp_max") or 0)),
-            wind_level=_parse_wind(raw.get("windScaleDay") or raw.get("wind_scale_day")),
-            rain_mm=float(raw.get("precip") or raw.get("rain_mm") or 0.0),
+            text=str(text), temp_min=temp_min, temp_max=temp_max,
+            wind_level=wind_level, rain_mm=rain_mm,
         )
     except (TypeError, ValueError):
         return None
 
 
-def _resolve_location_id(city: str, key: str) -> str | None:
-    """把城市名解析为和风 LocationID；纯数字直接当作 LocationID。"""
+def _strip_admin_suffix(name: str) -> str:
+    for suffix in ("特别行政区", "自治区", "自治州", "地区", "盟", "市", "区", "县"):
+        if name.endswith(suffix) and len(name) > len(suffix):
+            return name[: -len(suffix)]
+    return name
+
+
+def _geo_city_matches(text: str, loc: dict) -> bool:
+    """GeoAPI 对任意字符串会做模糊匹配；按名称/上级名称校验，避免错误城市拿到别的城市天气。"""
+    if text.isdigit():
+        return True
+    name = str(loc.get("name") or "")
+    adm2 = str(loc.get("adm2") or "")
+    core = _strip_admin_suffix(text)
+    for raw in (name, adm2):
+        cand = _strip_admin_suffix(raw)
+        if not cand:
+            continue
+        if cand in (text, core) or text in raw or raw in text or cand in core or core in cand:
+            return True
+    return False
+
+
+def _resolve_coord(city: str, key: str, base_url: str) -> tuple[float, float] | None:
+    """把城市名（或纯数字 LocationID）解析为经纬度；带 30 天进程内缓存。"""
     text = city.strip()
     if not text:
         return None
-    if text.isdigit():
-        return text
+    now = _time.time()
+    cached = _GEO_COORD_CACHE.get(text)
+    if cached and cached["expire_ts"] > now:
+        return cached["coord"]
+    coord: tuple[float, float] | None = None
     try:
-        resp = httpx.get(_GEO_URL, params={"location": text, "key": key}, timeout=10.0)
+        resp = httpx.get(
+            f"{base_url}/geo/v2/city/lookup",
+            params={"location": text, "range": "cn", "number": 1, "lang": "zh"},
+            headers={"X-QW-Api-Key": key},
+            timeout=10.0,
+        )
         resp.raise_for_status()
         locations = resp.json().get("location") or []
-        if locations and locations[0].get("id"):
-            return str(locations[0]["id"])
+        if locations and _geo_city_matches(text, locations[0]):
+            lat = float(locations[0].get("lat") or 0)
+            lon = float(locations[0].get("lon") or 0)
+            if lat and lon:
+                coord = (lat, lon)
     except Exception:
         pass
-    return _LOCATION_FALLBACK.get(text)
+    if coord is None:
+        coord = _CITY_FALLBACK_COORD.get(text)
+    if coord is not None:
+        _GEO_COORD_CACHE[text] = {"expire_ts": now + _GEO_COORD_CACHE_TTL, "coord": coord}
+    return coord
 
 
 def _fetch_qweather(city: str, key: str) -> tuple[WeatherDayOut, WeatherDayOut] | None:
-    location_id = _resolve_location_id(city, key)
-    if not location_id:
+    settings = get_settings()
+    base_url = settings.weather_base_url
+    coord = _resolve_coord(city, key, base_url)
+    if not coord:
         return None
+    lat, lon = coord
     try:
-        resp = httpx.get(_QWEATHER_URL, params={"location": location_id, "key": key}, timeout=10.0)
+        resp = httpx.get(
+            f"{base_url}/weather/v1/daily/{lat}/{lon}",
+            params={"days": 2, "lang": "zh"},
+            headers={"X-QW-Api-Key": key},
+            timeout=10.0,
+        )
         resp.raise_for_status()
-        daily = resp.json().get("daily") or []
+        daily = resp.json().get("days") or resp.json().get("daily") or []
         if len(daily) < 2:
             return None
         today = _parse_weather_day(daily[0])
@@ -1002,7 +1056,10 @@ def _affected_tasks(db: Session, user_id: int, today: WeatherDayOut, tomorrow: W
 @router.get("/weather/overview", response_model=WeatherOverviewOut)
 def weather_overview(user: User = Depends(current_user), db: Session = Depends(get_db)):
     settings = get_settings()
-    city = settings.weather_city or "南宁"
+    # 用户级城市：用户 city > settings.weather_city > 南宁
+    setting = db.scalar(select(NotificationSetting).where(NotificationSetting.user_id == user.id))
+    user_city = (setting.city or "").strip() if setting and setting.city else ""
+    city = user_city or settings.weather_city or "南宁"
     today, tomorrow, is_demo = _weather_days(city, settings.weather_key)
     return WeatherOverviewOut(
         city=city,
@@ -1830,6 +1887,10 @@ def update_notification_settings(data: NotificationSettingIn, user: User = Depen
     setting.start_time = data.start_time
     setting.end_time = data.end_time
     setting.advance_minutes = data.advance_minutes
+    # 仅在请求显式包含 city 时更新；strip 后空字符串存 None，避免旧客户端漏传时清空城市
+    fields = data.model_dump(exclude_unset=True)
+    if "city" in fields:
+        setting.city = (fields["city"] or "").strip() or None
     db.commit(); db.refresh(setting)
     return setting
 

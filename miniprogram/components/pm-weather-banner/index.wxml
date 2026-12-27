@@ -1,14 +1,14 @@
 <block wx:if="{{overview}}">
   <!-- 无风险 -->
   <view wx:if="{{!firstRisk}}" class="wbanner wbanner-calm" bindtap="openSheet">
-    <text class="wbanner-calm-text">今日 {{overview.today.text}} {{overview.today.temp_min}}–{{overview.today.temp_max}}℃ · 适宜养护</text>
+    <text class="wbanner-calm-text">今日 {{overview.city}} {{overview.today.text}} {{overview.today.temp_min}}–{{overview.today.temp_max}}℃ · 适宜养护</text>
     <text wx:if="{{overview.is_demo}}" class="wbanner-demo">演示数据</text>
   </view>
 
   <!-- 有风险 -->
   <view wx:else class="wbanner {{firstRisk.level==='danger' ? 'wbanner-danger' : 'wbanner-warning'}}" bindtap="openSheet">
     <pm-icon name="{{riskIcon}}" tone="{{riskTone}}" size="40"/>
-    <text class="wbanner-title">{{firstRisk.title}}</text>
+    <text class="wbanner-title">{{overview.city}} · {{firstRisk.title}}</text>
     <view class="wbanner-right">
       <text wx:if="{{overview.is_demo}}" class="wbanner-demo">演示数据</text>
       <text class="wbanner-more">查看 ›</text>
@@ -21,7 +21,7 @@
 <view class="wsheet {{sheetVisible ? 'show' : ''}}" catchtap="noop">
   <view class="wsheet-handle"></view>
   <view class="wsheet-head">
-    <view class="wsheet-title">气象风险</view>
+    <view class="wsheet-title">气象风险<text wx:if="{{overview.city}}" class="wsheet-city"> · {{overview.city}}</text></view>
     <view wx:if="{{overview.is_demo}}" class="wsheet-demo-tip">演示数据 · 仅作展示</view>
   </view>
   <scroll-view scroll-y class="wsheet-body">

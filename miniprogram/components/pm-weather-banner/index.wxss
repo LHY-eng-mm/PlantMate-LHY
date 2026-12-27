@@ -14,6 +14,7 @@
 .wsheet-handle{width:72rpx;height:8rpx;border-radius:999rpx;background:#D9E6DD;margin:0 auto 20rpx;flex-shrink:0}
 .wsheet-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:16rpx;flex-shrink:0}
 .wsheet-title{font-size:32rpx;font-weight:700;color:var(--pm-title)}
+.wsheet-city{font-size:24rpx;font-weight:400;color:var(--pm-text-3)}
 .wsheet-demo-tip{font-size:24rpx;color:#8A9791}
 .wsheet-body{flex:1;min-height:0}
 .wrisk{padding:20rpx;border-radius:16rpx;background:#F4F8F5;margin-bottom:16rpx}

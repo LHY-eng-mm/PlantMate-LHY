@@ -22,6 +22,7 @@ Page({
     startTime: '09:00',
     endTime: '21:00',
     advanceMinutes: 0,
+    city: '',
     plants: [] as any[],
     savedTip: '',
   },
@@ -39,6 +40,7 @@ Page({
       const snapshot = {
         enabled: settings.enabled, startTime: settings.start_time,
         endTime: settings.end_time, advanceMinutes: settings.advance_minutes,
+        city: settings.city || '',
       };
       this.lastSaved = snapshot;
       this.setData({
@@ -66,11 +68,13 @@ Page({
     const current = {
       enabled: this.data.enabled, startTime: this.data.startTime,
       endTime: this.data.endTime, advanceMinutes: this.data.advanceMinutes,
+      city: this.data.city,
     };
     try {
       await request('/me/notification-settings', 'PUT', {
         enabled: current.enabled, start_time: current.startTime,
         end_time: current.endTime, advance_minutes: current.advanceMinutes,
+        city: current.city || null,
       });
       this.lastSaved = current;
       this.showSavedTip();
@@ -92,6 +96,14 @@ Page({
   onStartTime(e: any) { this.setAndSave({ startTime: e.detail.value }); },
   onEndTime(e: any) { this.setAndSave({ endTime: e.detail.value }); },
   chooseAdvance(e: any) { this.setAndSave({ advanceMinutes: Number(e.currentTarget.dataset.v) }); },
+  onCityChange(e: any) {
+    // e.detail.value 形如 ['广东省','深圳市','南山区']；直辖市 ['北京市','北京市','东城区']
+    const city = (e.detail.value && e.detail.value[1]) || '';
+    this.setAndSave({ city });
+  },
+  resetCity() {
+    this.setAndSave({ city: '' });
+  },
 
   subscribe() {
     wx.requestSubscribeMessage({

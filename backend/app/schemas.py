@@ -351,6 +351,7 @@ class NotificationSettingOut(BaseModel):
     start_time: str
     end_time: str
     advance_minutes: int
+    city: str | None = None
 
 
 class NotificationSettingIn(BaseModel):
@@ -358,6 +359,7 @@ class NotificationSettingIn(BaseModel):
     start_time: str = Field(pattern=r"^\d{2}:\d{2}$")
     end_time: str = Field(pattern=r"^\d{2}:\d{2}$")
     advance_minutes: int = Field(ge=0, le=1440)
+    city: str | None = Field(default=None, max_length=40)
 
 
 class SubscribeAckIn(BaseModel):

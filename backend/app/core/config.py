@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     dashscope_model: str = "qwen-plus"
     qweather_key: str = ""
     qweather_api_key: str = ""
+    qweather_api_host: str = ""
     weather_city: str = "南宁"
     weather_rain_mm: float = 10.0
     weather_heat_c: int = 35
@@ -35,6 +36,16 @@ class Settings(BaseSettings):
     def weather_key(self) -> str:
         """优先取非空的天气 key（兼容 QWEATHER_KEY / QWEATHER_API_KEY）。"""
         return self.qweather_key or self.qweather_api_key
+
+    @property
+    def weather_base_url(self) -> str:
+        """去除末尾斜杠；为空时用官方默认；缺少协议时补 https://。"""
+        host = (self.qweather_api_host or "").strip().rstrip("/")
+        if not host:
+            host = "https://devapi.qweather.com"
+        elif "://" not in host:
+            host = "https://" + host
+        return host
 
 
 @lru_cache

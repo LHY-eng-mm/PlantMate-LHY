@@ -29,6 +29,13 @@
     <view class="card">
       <view class="weather-card-title">气象联动</view>
       <view class="weather-card-desc">首页会根据天气预报提示风险；降雨时你可以一键顺延浇水任务</view>
+      <picker mode="region" bindchange="onCityChange">
+        <view class="city-row">
+          <view class="city-label">养护城市</view>
+          <view class="city-value">{{city || '默认城市（南宁）'}}<text class="city-arrow">›</text></view>
+        </view>
+      </picker>
+      <view wx:if="{{city}}" class="city-reset" bindtap="resetCity">恢复默认城市</view>
     </view>
 
     <block wx:if="{{enabled}}">
