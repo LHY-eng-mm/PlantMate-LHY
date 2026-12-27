@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, Double, ForeignKey, Integer, JSON, Numeric, String, Text, func
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, Double, ForeignKey, Integer, JSON, Numeric, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.mysql import TINYINT
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .core.database import Base
@@ -301,3 +301,18 @@ class PlantGrowthRecord(Base):
     note: Mapped[str | None] = mapped_column(String(255))
     stage: Mapped[str | None] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class TaskAdjustment(Base):
+    __tablename__ = "care_task_adjustments"
+    __table_args__ = (UniqueConstraint("task_id", "factor_type", "adjust_date", name="uq_task_factor_date"),)
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    task_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    user_plant_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    factor_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    reason: Mapped[str] = mapped_column(String(120), nullable=False)
+    before_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    after_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    adjust_date: Mapped[date] = mapped_column(Date, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    reverted_at: Mapped[datetime | None] = mapped_column(DateTime)

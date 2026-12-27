@@ -12,7 +12,7 @@ from .core.database import SessionLocal, get_db
 from .core.security import create_token, verify_password
 from .dependencies import current_admin, current_user, current_user_optional
 from .models import (AIConversation, AIConversationMessage, AdminUser, CareTask, EnvironmentProfile, GardenPlanItem, GardenPlanScheme, NotificationSetting, PersonalizedCarePlan, PlantCostCatalog, PlantGrowthRecord, PlantPairRule, PlantRecommendationCard,
-                     PlantSpecies, QuestionnaireOption, QuestionnaireQuestion, RecommendationAlgorithmConfig, RecommendationProfile, SavedRecommendation, User, UserPlant)
+                     PlantSpecies, QuestionnaireOption, QuestionnaireQuestion, RecommendationAlgorithmConfig, RecommendationProfile, SavedRecommendation, TaskAdjustment, User, UserPlant)
 from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, EnvironmentProfileOut, NotificationSettingIn,
                       NotificationSettingOut, PlantListOut, PlantOut, PlantReminderIn, QuestionnaireIn, RecommendationCard,
                       RecommendationStatusOut, SubscribeAckIn, TaskGroupOut, TaskItem, TaskOut, TaskPostponeIn,
@@ -24,7 +24,7 @@ from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, 
                       GardenPlanGenerateIn, GardenPlanGenerateOut, GardenPlanOut, GardenPlanSummaryOut,
                       GardenPlanApplyOut, GardenPlanApplyStatusOut,
                       PlantCostOut, PlantCostIn, PlantPairRuleOut, PlantPairRuleIn, PlantPairRuleUpdateIn,
-                      CareStatsPlantOut, CareStatsTypeOut, CareStageCountOut, CareStatsOut, NextTaskOut, WeatherFactorOut)
+                      CareStatsPlantOut, CareStatsTypeOut, CareStageCountOut, CareStatsOut, NextTaskOut, WeatherFactorOut, TaskAdjustmentOut)
 from .services import garden_planner, garden_data, growth_stage, task_planner, weather_factors
 
 router = APIRouter(prefix="/api/v1")
@@ -724,6 +724,53 @@ def next_task(user: User = Depends(current_user), db: Session = Depends(get_db))
         task_id=task.id, user_plant_id=task.user_plant_id, nickname=plant.nickname if plant else "",
         care_type=task.care_type, scheduled_at=task.scheduled_at, days_until=days_until, note=task.note,
     )
+
+
+def _adjustment_out(adj: TaskAdjustment, task: CareTask, plant: UserPlant) -> TaskAdjustmentOut:
+    return TaskAdjustmentOut(
+        id=adj.id, task_id=adj.task_id, user_plant_id=adj.user_plant_id, nickname=plant.nickname,
+        care_type=task.care_type, factor_type=adj.factor_type, reason=adj.reason,
+        before_at=adj.before_at, after_at=adj.after_at, created_at=adj.created_at, reverted_at=adj.reverted_at,
+    )
+
+
+@router.get("/me/tasks/adjustments", response_model=list[TaskAdjustmentOut])
+def list_task_adjustments(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    since = datetime.now() - timedelta(days=30)
+    rows = list(db.scalars(select(TaskAdjustment).join(UserPlant, TaskAdjustment.user_plant_id == UserPlant.id).where(
+        UserPlant.user_id == user.id, TaskAdjustment.created_at >= since
+    ).order_by(TaskAdjustment.created_at.desc(), TaskAdjustment.id.desc())).all())
+    result: list[TaskAdjustmentOut] = []
+    for adj in rows:
+        task = db.get(CareTask, adj.task_id)
+        if not task:
+            continue
+        plant = db.get(UserPlant, adj.user_plant_id)
+        if not plant:
+            continue
+        result.append(_adjustment_out(adj, task, plant))
+    return result
+
+
+@router.post("/me/tasks/{task_id}/revert-adjustment", response_model=TaskAdjustmentOut)
+def revert_task_adjustment(task_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    task = db.scalar(select(CareTask).join(UserPlant).where(CareTask.id == task_id, UserPlant.user_id == user.id).with_for_update())
+    if not task:
+        raise HTTPException(404, "任务不存在")
+    if task.status not in ("pending", "postponed"):
+        raise HTTPException(409, "已完成或已跳过的任务不能撤回调整")
+    adj = db.scalar(select(TaskAdjustment).where(
+        TaskAdjustment.task_id == task_id, TaskAdjustment.reverted_at.is_(None)
+    ).order_by(TaskAdjustment.created_at.desc(), TaskAdjustment.id.desc()).limit(1))
+    if not adj:
+        raise HTTPException(404, "没有可撤回的调整")
+    from backend.app.services.dynamic_care import _remove_tag
+    task.scheduled_at = adj.before_at
+    task.note = _remove_tag(task.note, adj.reason)
+    adj.reverted_at = datetime.now()
+    db.commit(); db.refresh(adj)
+    plant = db.get(UserPlant, adj.user_plant_id)
+    return _adjustment_out(adj, task, plant)
 
 
 @router.post("/me/tasks/{task_id}/complete", response_model=TaskOut)

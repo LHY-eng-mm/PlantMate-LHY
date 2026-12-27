@@ -603,3 +603,17 @@ class NextTaskOut(BaseModel):
     scheduled_at: datetime
     days_until: int
     note: str | None = None
+
+
+class TaskAdjustmentOut(BaseModel):
+    id: int
+    task_id: int
+    user_plant_id: int
+    nickname: str
+    care_type: str
+    factor_type: str
+    reason: str
+    before_at: datetime
+    after_at: datetime
+    created_at: datetime
+    reverted_at: datetime | None = None
