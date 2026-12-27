@@ -226,6 +226,16 @@ class WeatherAffectedTaskOut(BaseModel):
     reason: str
 
 
+class WeatherFactorOut(BaseModel):
+    type: str
+    care_types: list[str]
+    interval_factor: float
+    shift_hours: int
+    risk_level: str
+    days: int
+    reason: str
+
+
 class WeatherOverviewOut(BaseModel):
     city: str
     updated_at: str
@@ -234,6 +244,7 @@ class WeatherOverviewOut(BaseModel):
     tomorrow: WeatherDayOut
     risks: list[WeatherRiskOut]
     affected_tasks: list[WeatherAffectedTaskOut]
+    factors: list[WeatherFactorOut] = []
 
 
 class WxacodeIn(BaseModel):

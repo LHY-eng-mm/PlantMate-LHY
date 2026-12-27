@@ -24,8 +24,8 @@ from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, 
                       GardenPlanGenerateIn, GardenPlanGenerateOut, GardenPlanOut, GardenPlanSummaryOut,
                       GardenPlanApplyOut, GardenPlanApplyStatusOut,
                       PlantCostOut, PlantCostIn, PlantPairRuleOut, PlantPairRuleIn, PlantPairRuleUpdateIn,
-                      CareStatsPlantOut, CareStatsTypeOut, CareStageCountOut, CareStatsOut, NextTaskOut)
-from .services import garden_planner, garden_data, growth_stage, task_planner
+                      CareStatsPlantOut, CareStatsTypeOut, CareStageCountOut, CareStatsOut, NextTaskOut, WeatherFactorOut)
+from .services import garden_planner, garden_data, growth_stage, task_planner, weather_factors
 
 router = APIRouter(prefix="/api/v1")
 
@@ -965,6 +965,11 @@ def weather_overview(user: User = Depends(current_user), db: Session = Depends(g
         tomorrow=tomorrow,
         risks=_weather_risks(today, tomorrow),
         affected_tasks=_affected_tasks(db, user.id, today, tomorrow),
+        factors=[WeatherFactorOut(**f) for f in weather_factors.compute_factors(
+            today, tomorrow, species=None,
+            thresholds={"rain_mm": settings.weather_rain_mm, "heat_c": settings.weather_heat_c,
+                        "cold_c": settings.weather_cold_c, "wind_level": settings.weather_wind_level},
+        )],
     )
 
 
@@ -1067,7 +1072,7 @@ _LIGHT_RANGES = {
     "bright_light_to_sun": (3.5, 4),
 }
 _LIGHT_ANSWER_LEVEL = {"low": 1, "medium": 2, "bright": 3}
-_HUMID_LOVING_FAMILIES = {"Nephrolepidaceae", "Pteridaceae", "Marantaceae"}
+_HUMID_LOVING_FAMILIES = set(weather_factors.HUMID_LOVING_FAMILIES)
 _TEMPERATURE_ANSWER_VALUE = {"cool": 10, "normal": 16, "warm": 23}
 _EXPERIENCE_DIFFICULTY_SCORE = {
     "beginner": {"easy": 16, "medium": 5, "hard": -6},

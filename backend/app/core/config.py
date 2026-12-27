@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     qweather_key: str = ""
     qweather_api_key: str = ""
     weather_city: str = "南宁"
+    weather_rain_mm: float = 10.0
+    weather_heat_c: int = 35
+    weather_cold_c: int = 5
+    weather_wind_level: int = 6
     model_config = SettingsConfigDict(env_file=str(Path(__file__).resolve().parents[3] / ".env"), extra="ignore")
 
     @property
