@@ -18,6 +18,7 @@ Component({
     firstRisk: null as any,
     riskIcon: 'drop',
     riskTone: 'amber',
+    adjustedCount: 0,
   },
 
   lifetimes: {
@@ -46,9 +47,23 @@ Component({
       }
     },
 
-    openSheet() { if (this.data.overview) this.setData({ sheetVisible: true }); },
+    openSheet() {
+      if (!this.data.overview) return;
+      this.setData({ sheetVisible: true });
+      this.loadAdjustedCount();
+    },
     closeSheet() { this.setData({ sheetVisible: false }); },
     noop() {},
+
+    async loadAdjustedCount() {
+      try {
+        const list = await request<any[]>('/me/tasks/adjustments');
+        const n = (list || []).filter((a: any) => a.reverted_at == null).length;
+        this.setData({ adjustedCount: n });
+      } catch (e) {
+        this.setData({ adjustedCount: 0 });
+      }
+    },
 
     async postponeAll() {
       const tasks = (this.data.overview && this.data.overview.affected_tasks) || [];

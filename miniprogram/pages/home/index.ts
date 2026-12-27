@@ -46,6 +46,7 @@ Page({
     statsView: null as any,
     statsExpanded: false,
     nextTask: null as any,
+    revertId: 0,
   },
 
   async onShow() {
@@ -76,7 +77,16 @@ Page({
   },
 
   writeCache(payload: any) {
-    try { wx.setStorageSync(CACHE_KEY, payload); } catch (_) {}
+    try {
+      const taskGroups = (payload.taskGroups || []).map((g: any) => ({
+        ...g,
+        tasks: (g.tasks || []).map((t: any) => {
+          const { adjustText, adjustment, ...rest } = t;
+          return rest;
+        }),
+      }));
+      wx.setStorageSync(CACHE_KEY, { ...payload, taskGroups });
+    } catch (_) {}
   },
 
   async refresh() {
@@ -137,6 +147,7 @@ Page({
           icon: CARE_ICON[task.care_type] || 'leaf',
           label: CARE_LABEL[task.care_type] || '养护任务',
           sub: task.note || this.timeLabel(task.scheduled_at),
+          adjustText: (task.adjustment && task.adjustment.reason) || '',
         }));
         const pending = tasks.filter((t: any) => t.status === 'pending' || t.status === 'postponed').length;
         return { ...group, image: imageFor(group.image_key), tasks, pending };
@@ -361,6 +372,31 @@ Page({
     } catch (error) {
       wx.showToast({ title: errorMessage(error, '操作失败'), icon: 'none' });
     } finally { this.setData({ processingTaskId: 0 }); }
+  },
+
+  async revertAdjust(e: any) {
+    const id = Number(e.currentTarget.dataset.id);
+    if (this.data.revertId === id || id <= 0) return;
+    const confirm = await new Promise<boolean>((resolve) => {
+      wx.showModal({
+        title: '恢复原计划时间',
+        content: '将恢复系统自动调整前的安排，并移除调整说明。',
+        confirmText: '恢复',
+        success: (r: any) => resolve(!!r.confirm),
+        fail: () => resolve(false),
+      });
+    });
+    if (!confirm) return;
+    this.setData({ revertId: id });
+    try {
+      await request(`/me/tasks/${id}/revert-adjustment`, 'POST');
+      wx.showToast({ title: '已恢复原计划', icon: 'success' });
+      await this.refresh();
+    } catch (error) {
+      wx.showToast({ title: errorMessage(error, '恢复失败'), icon: 'none' });
+    } finally {
+      this.setData({ revertId: 0 });
+    }
   },
 
   postpone(id: number) {

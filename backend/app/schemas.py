@@ -162,6 +162,14 @@ class TaskOut(BaseModel):
     id: int; user_plant_id: int; care_type: str; scheduled_at: datetime; status: str; note: str | None; completed_at: datetime | None
 
 
+class TaskAdjustmentBrief(BaseModel):
+    adjustment_id: int
+    factor_type: str
+    reason: str
+    before_at: datetime
+    after_at: datetime
+
+
 class TaskItem(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
@@ -173,6 +181,7 @@ class TaskItem(BaseModel):
     is_overdue: bool = False
     overdue_days: int = 0
     catch_up_hint: str = ""
+    adjustment: TaskAdjustmentBrief | None = None
 
 
 class TaskGroupOut(BaseModel):

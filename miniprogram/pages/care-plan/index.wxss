@@ -53,6 +53,8 @@
 .tag.skipped{background:#F4F8F5;color:var(--pm-text-3)}
 .tag.overdue{background:#FDECEC;color:#B3261E;margin-left:8rpx}
 .page.senior .tag.overdue{font-size:28rpx!important}
+.tag.adjust{background:#EAF6EF;color:#1B5E40;max-width:100%;box-sizing:border-box;overflow:hidden;white-space:nowrap}
+.page.senior .tag.adjust{font-size:28rpx!important}
 .complete-btn{width:136rpx;height:72rpx;border-radius:999rpx;background:#287856;color:#FFFFFF;font-size:28rpx;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .done-check{width:56rpx;height:56rpx;display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .task-card.done{opacity:.6}

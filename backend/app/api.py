@@ -24,7 +24,7 @@ from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, 
                       GardenPlanGenerateIn, GardenPlanGenerateOut, GardenPlanOut, GardenPlanSummaryOut,
                       GardenPlanApplyOut, GardenPlanApplyStatusOut,
                       PlantCostOut, PlantCostIn, PlantPairRuleOut, PlantPairRuleIn, PlantPairRuleUpdateIn,
-                      CareStatsPlantOut, CareStatsTypeOut, CareStageCountOut, CareStatsOut, NextTaskOut, WeatherFactorOut, TaskAdjustmentOut)
+                      CareStatsPlantOut, CareStatsTypeOut, CareStageCountOut, CareStatsOut, NextTaskOut, WeatherFactorOut, TaskAdjustmentOut, TaskAdjustmentBrief)
 from .services import garden_planner, garden_data, growth_stage, task_planner, weather_factors
 
 router = APIRouter(prefix="/api/v1")
@@ -223,9 +223,28 @@ def _overdue_payload(task: CareTask, now: datetime) -> dict:
             "catch_up_hint": hints.get(task.care_type, f"已逾期 {overdue_days} 天，建议今天补做或跳过本次")}
 
 
-def _task_item(task: CareTask, now: datetime) -> TaskItem:
+def _latest_adjustment_map(db: Session, task_ids: list[int]) -> dict[int, TaskAdjustment]:
+    """返回每个任务最近一条未撤回的 adjustment（created_at desc, id desc 取首条）。"""
+    if not task_ids:
+        return {}
+    rows = db.scalars(select(TaskAdjustment).where(
+        TaskAdjustment.task_id.in_(task_ids), TaskAdjustment.reverted_at.is_(None)
+    ).order_by(TaskAdjustment.created_at.desc(), TaskAdjustment.id.desc())).all()
+    result: dict[int, TaskAdjustment] = {}
+    for adj in rows:
+        if adj.task_id not in result:
+            result[adj.task_id] = adj
+    return result
+
+
+def _task_item(task: CareTask, now: datetime, adjustment: TaskAdjustment | None = None) -> TaskItem:
     base = TaskItem.model_validate(task)
     payload = _overdue_payload(task, now)
+    if adjustment is not None and task.status in ("pending", "postponed"):
+        payload["adjustment"] = TaskAdjustmentBrief(
+            adjustment_id=adjustment.id, factor_type=adjustment.factor_type, reason=adjustment.reason,
+            before_at=adjustment.before_at, after_at=adjustment.after_at,
+        )
     return base.model_copy(update=payload)
 
 
@@ -237,7 +256,8 @@ def plant_tasks(plant_id: int, user: User = Depends(current_user), db: Session =
         select(CareTask).where(CareTask.user_plant_id == plant_id, CareTask.status != "cancelled").order_by(CareTask.scheduled_at)
     ).all())
     now = datetime.now()
-    return [_task_item(t, now) for t in tasks]
+    adj_map = _latest_adjustment_map(db, [t.id for t in tasks])
+    return [_task_item(t, now, adj_map.get(t.id)) for t in tasks]
 
 
 @router.post("/me/plants/{plant_id}/stage/refresh", response_model=UserPlantOut)
@@ -589,6 +609,7 @@ def my_tasks(days: int | None = Query(None, ge=0, le=365), user: User = Depends(
                 if task.note != note:
                     task.note = note; setup_updated = True
     if setup_updated: db.commit()
+    adj_map = _latest_adjustment_map(db, [t.id for t in tasks])
     groups: dict[int, TaskGroupOut] = {}
     now = datetime.now()
     for task in tasks:
@@ -598,7 +619,7 @@ def my_tasks(days: int | None = Query(None, ge=0, le=365), user: User = Depends(
             content = contents.get(plant.species_id) if plant.species_id else None
             image_key = content.image_key if content else _IMAGE_MAP.get(plant.species_id, "plant-default")
             groups[plant.id] = TaskGroupOut(user_plant_id=plant.id, nickname=plant.nickname, image_key=image_key, tasks=[])
-        groups[plant.id].tasks.append(_task_item(task, now))
+        groups[plant.id].tasks.append(_task_item(task, now, adj_map.get(task.id)))
     for group in groups.values():
         group.overdue_count = sum(1 for t in group.tasks if t.is_overdue)
     return list(groups.values())

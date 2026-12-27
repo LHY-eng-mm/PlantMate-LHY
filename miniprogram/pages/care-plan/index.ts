@@ -46,6 +46,7 @@ Page({
     savingRecord: false,
     editingRecordId: 0,
     nextPlan: null as any,
+    revertingId: 0,
   },
 
   onLoad(options: any) {
@@ -67,7 +68,7 @@ Page({
     }
   },
 
-  async load() {
+  async load(keepDate?: string) {
     this.setData({ status: 'loading' });
     try {
       await ensureLogin();
@@ -89,7 +90,7 @@ Page({
         timeLabel: this.timeLabel(t.scheduled_at),
       }));
       this.setData({ allTasks: normalized, status: 'done' });
-      this.setData({ selectedDate: dateKey(new Date()) });
+      this.setData({ selectedDate: keepDate || dateKey(new Date()) });
       this.rebuild();
     } catch (error) {
       this.setData({ status: 'error' });
@@ -273,6 +274,31 @@ Page({
       wx.showToast({ title: errorMessage(error, '操作失败'), icon: 'none' });
     } finally {
       this.setData({ completingId: 0 });
+    }
+  },
+
+  async revertAdjust(e: any) {
+    const id = Number(e.currentTarget.dataset.id);
+    if (this.data.revertingId === id || id <= 0) return;
+    const confirm = await new Promise<boolean>((resolve) => {
+      wx.showModal({
+        title: '恢复原计划时间',
+        content: '将恢复系统自动调整前的安排，并移除调整说明。',
+        confirmText: '恢复',
+        success: (r: any) => resolve(!!r.confirm),
+        fail: () => resolve(false),
+      });
+    });
+    if (!confirm) return;
+    this.setData({ revertingId: id });
+    try {
+      await request(`/me/tasks/${id}/revert-adjustment`, 'POST');
+      wx.showToast({ title: '已恢复原计划', icon: 'success' });
+      await this.load(this.data.selectedDate);
+    } catch (error) {
+      wx.showToast({ title: errorMessage(error, '恢复失败'), icon: 'none' });
+    } finally {
+      this.setData({ revertingId: 0 });
     }
   },
 

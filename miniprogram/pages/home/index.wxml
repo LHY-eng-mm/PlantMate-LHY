@@ -126,6 +126,7 @@
         <view class="task-main">
           <view class="task-label {{task.status==='completed'||task.status==='skipped'?'is-done':''}}">{{task.label}}</view>
           <view class="task-sub">{{task.status==='skipped' ? '已跳过' : task.sub}}</view>
+          <view wx:if="{{task.adjustText && (task.status==='pending'||task.status==='postponed')}}" class="task-adjust" data-id="{{task.id}}" catchtap="revertAdjust">{{task.adjustText}} · 恢复</view>
         </view>
         <view wx:if="{{task.status==='pending'||task.status==='postponed'}}" class="task-actions">
           <view class="task-done-btn {{processingTaskId===task.id?'is-loading':''}}" data-id="{{task.id}}" catchtap="complete">{{processingTaskId===task.id?'处理中':'完成'}}</view>

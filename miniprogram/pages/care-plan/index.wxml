@@ -110,6 +110,7 @@
           <view wx:if="{{item.status==='postponed'}}" class="tag postponed">已延期</view>
           <view wx:if="{{item.status==='skipped'}}" class="tag skipped">已跳过</view>
           <view wx:if="{{item.is_overdue}}" class="tag overdue">已逾期 {{item.overdue_days}} 天</view>
+          <view wx:if="{{item.adjustment && (item.status==='pending'||item.status==='postponed')}}" class="tag adjust" data-id="{{item.id}}" catchtap="revertAdjust">{{item.adjustment.reason}} · 恢复</view>
         </view>
         <view wx:if="{{item.status==='pending'||item.status==='postponed'}}" class="complete-btn" data-id="{{item.id}}" catchtap="complete">完成</view>
         <view wx:elif="{{item.status==='completed'}}" class="done-check"><pm-icon name="check" tone="green" size="32"/></view>
