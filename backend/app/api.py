@@ -24,7 +24,7 @@ from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, 
                       GardenPlanGenerateIn, GardenPlanGenerateOut, GardenPlanOut, GardenPlanSummaryOut,
                       GardenPlanApplyOut, GardenPlanApplyStatusOut,
                       PlantCostOut, PlantCostIn, PlantPairRuleOut, PlantPairRuleIn, PlantPairRuleUpdateIn,
-                      CareStatsPlantOut, CareStatsTypeOut, CareStageCountOut, CareStatsOut, NextTaskOut, WeatherFactorOut, TaskAdjustmentOut, TaskAdjustmentBrief, CareSavingsOut, RecognitionImageOut, RecognitionJobOut, DiagnosisIn, DiagnosisOut, DiagnosisCandidateOut)
+                      CareStatsPlantOut, CareStatsTypeOut, CareStageCountOut, CareStatsOut, NextTaskOut, WeatherFactorOut, TaskAdjustmentOut, TaskAdjustmentBrief, CareSavingsOut, RecognitionImageOut, RecognitionJobOut, DiagnosisIn, DiagnosisOut, DiagnosisCandidateOut, DiagnosisFollowupOut)
 from .services import garden_planner, garden_data, growth_stage, task_planner, weather_factors, vision_diagnosis
 
 router = APIRouter(prefix="/api/v1")
@@ -1856,6 +1856,101 @@ def _ai_plant_context(db: Session, user_id: int) -> str:
     return "\n".join(lines)
 
 
+def build_agent_context(db: Session, user: User, hits: list[dict] | None = None) -> str:
+    """融合住宅环境、生长阶段、近30天养护表现、今日天气与参考知识，供大模型针对性回答。"""
+    base = _ai_plant_context(db, user.id)
+    sections: list[str] = []
+    settings = get_settings()
+
+    # 住宅环境
+    try:
+        profile = db.scalar(select(EnvironmentProfile).where(EnvironmentProfile.user_id == user.id))
+        if not profile:
+            sections.append("【住宅环境】未填写住宅环境档案。")
+        else:
+            def env_label(code: str, value: str | None) -> str:
+                if not value:
+                    return "未填写"
+                for c, _icon, _t, _d, options in _ENVIRONMENT_QUESTIONS:
+                    if c == code:
+                        for ov, label in options:
+                            if ov == value:
+                                return label
+                return "未填写"
+            garden = f"{profile.garden_area_sqm}㎡" if profile.garden_area_sqm is not None else "未填写"
+            sections.append(
+                f"【住宅环境】{env_label('floor_level', profile.floor_level)}；朝向：{env_label('orientation', profile.orientation)}；"
+                f"风况：{env_label('wind_exposure', profile.wind_exposure)}；护栏：{env_label('railing_safety', profile.railing_safety)}；"
+                f"花园面积：{garden}"
+            )
+    except Exception:
+        pass
+
+    # 生长阶段
+    try:
+        plants = list(db.scalars(select(UserPlant).where(UserPlant.user_id == user.id, UserPlant.archived == False).order_by(UserPlant.id).limit(12)).all())
+        if not plants:
+            sections.append("【生长阶段】暂无已添加的植物。")
+        else:
+            species_map = {p.species_id: db.get(PlantSpecies, p.species_id) for p in plants if p.species_id}
+            lines = []
+            now = datetime.now()
+            for plant in plants:
+                species = species_map.get(plant.species_id)
+                name = species.common_name if species else "未识别品种"
+                try:
+                    st = growth_stage.compute_stage(plant, species, now)
+                    label = st.get("label", "")
+                    tip = st.get("tip", "")
+                    lines.append(f"- {plant.nickname}（{name}）：{label} — {tip}")
+                except Exception:
+                    lines.append(f"- {plant.nickname}（{name}）：养护阶段信息暂缺")
+            sections.append("【生长阶段】\n" + "\n".join(lines))
+    except Exception:
+        pass
+
+    # 近30天养护表现
+    try:
+        stats = care_stats(user=user, db=db)
+        sections.append(
+            f"【近30天养护表现】近 30 天完成率 {stats.completion_rate}%（完成 {stats.completed_count}/{stats.due_count} 次），"
+            f"当前逾期 {stats.open_overdue_count} 条，连续打卡 {stats.streak_days} 天"
+        )
+    except Exception:
+        pass
+
+    # 今日天气
+    try:
+        setting = db.scalar(select(NotificationSetting).where(NotificationSetting.user_id == user.id))
+        city = (setting.city.strip() if setting and setting.city else "") or settings.weather_city or "南宁"
+        today, tomorrow, is_demo = _weather_days(city, settings.weather_key)
+        if is_demo:
+            sections.append(f"【今日天气】{city}：实时天气暂不可用，请勿编造具体天气数值，可提示用户结合实际天气判断")
+        else:
+            text = (
+                f"【今日天气】{city}：今天 {today.text} {today.temp_min}~{today.temp_max}℃、风 {today.wind_level} 级、降雨 {today.rain_mm:g}mm；"
+                f"明天 {tomorrow.text} {tomorrow.temp_min}~{tomorrow.temp_max}℃、风 {tomorrow.wind_level} 级、降雨 {tomorrow.rain_mm:g}mm"
+            )
+            risks = _weather_risks(today, tomorrow)
+            if risks:
+                text += "；天气风险：" + "、".join(f"{r.title}（{r.action}）" for r in risks)
+            else:
+                text += "；天气风险：无"
+            sections.append(text)
+    except Exception:
+        pass
+
+    prompt_tip = "（回答若涉及住宅环境、生长阶段、近期养护表现、天气或参考知识，请结合以上信息并自然说明依据，例如“结合你家朝南阳台与今天低温天气……”；未提供的档案与天气不要编造。）"
+    result = base + "\n\n" + "\n\n".join(sections) + "\n\n" + prompt_tip
+    if hits:
+        try:
+            from backend.app.services.knowledge_rag import format_reference_block
+            result += "\n\n" + format_reference_block(hits)
+        except Exception:
+            pass
+    return result
+
+
 def _ask_qwen(question: str, context: str, history: list[AIConversationMessage] | None = None) -> str:
     settings = get_settings()
     if not settings.dashscope_api_key:
@@ -1905,19 +2000,18 @@ def ask_ai_assistant(data: AskAIIn, user: User = Depends(current_user), db: Sess
         persisted_sources = None
     else:
         try:
-            from backend.app.services.knowledge_rag import retrieve, format_reference_block
+            from backend.app.services.knowledge_rag import retrieve
             try:
                 hits = retrieve(question, _rag_plant_context(db, user.id), top_n=4, db=db)
             except Exception:
                 hits = []
             if hits:
-                context = _ai_plant_context(db, user.id) + "\n\n" + format_reference_block(hits)
                 sources = [AISourceOut(title=h["title"], snippet=h["snippet"], score=h["score"]) for h in hits]
                 persisted_sources = [{"title": h["title"], "snippet": h["snippet"], "score": int(h["score"]), "chunk_type": h["chunk_type"], "source_label": h["source_label"]} for h in hits]
             else:
-                context = _ai_plant_context(db, user.id)
                 sources = []
                 persisted_sources = None
+            context = build_agent_context(db, user, hits)
             answer = _ask_qwen(question, context, history)
             source = "qwen"
             retrieval_count = len(sources)
@@ -2051,6 +2145,51 @@ def get_diagnosis(diagnosis_id: int, user: User = Depends(current_user), db: Ses
     if not row:
         raise HTTPException(404, "诊断记录不存在")
     return _diagnosis_out(row)
+
+
+@router.post("/me/ai/diagnosis/{diagnosis_id}/followup", response_model=DiagnosisFollowupOut)
+def create_diagnosis_followup(diagnosis_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    row = db.scalar(select(DiagnosisJob).where(DiagnosisJob.id == diagnosis_id, DiagnosisJob.user_id == user.id))
+    if not row:
+        raise HTTPException(404, "诊断记录不存在")
+    if row.status != "succeeded":
+        raise HTTPException(400, "该诊断暂无有效结果，无法生成复查任务")
+    # 幂等：已有未取消的复查任务
+    if row.followup_task_id:
+        task = db.get(CareTask, row.followup_task_id)
+        if task and task.status != "cancelled":
+            return DiagnosisFollowupOut(task_id=task.id, scheduled_at=task.scheduled_at, care_type=task.care_type, created=False)
+    # 选定植物
+    plant = None
+    if row.user_plant_id:
+        plant = db.scalar(select(UserPlant).where(UserPlant.id == row.user_plant_id, UserPlant.user_id == user.id, UserPlant.archived == False))
+    if not plant:
+        plant = db.scalar(select(UserPlant).where(UserPlant.user_id == user.id, UserPlant.archived == False).order_by(UserPlant.id).limit(1))
+    if not plant:
+        raise HTTPException(400, "请先添加一株植物后再安排复查任务")
+    target_date = (datetime.now() + timedelta(days=3)).date()
+    scheduled_at = datetime(target_date.year, target_date.month, target_date.day, 9, 0, 0)
+    day_start = datetime(target_date.year, target_date.month, target_date.day, 0, 0, 0)
+    day_end = day_start + timedelta(days=1)
+    existing = db.scalar(select(CareTask).where(
+        CareTask.user_plant_id == plant.id, CareTask.care_type == "checkup", CareTask.status != "cancelled",
+        CareTask.scheduled_at >= day_start, CareTask.scheduled_at < day_end,
+    ).order_by(CareTask.id).limit(1))
+    if existing:
+        row.followup_task_id = existing.id
+        db.commit()
+        return DiagnosisFollowupOut(task_id=existing.id, scheduled_at=existing.scheduled_at, care_type="checkup", created=False)
+    result = row.result or {}
+    cands = result.get("candidates") or []
+    name = (cands[0].get("name") if cands and isinstance(cands[0], dict) else "")
+    note = f"照片诊断复查：观察「{name}」的恢复情况，对比症状是否缓解" if name else "照片诊断复查：观察叶片状态是否改善，按诊断建议护理"
+    note = note[:200]
+    task = CareTask(user_plant_id=plant.id, care_type="checkup", scheduled_at=scheduled_at, status="pending",
+                    note=note, planned_stage=plant.growth_stage, cycle_factor=None, source="diagnosis_followup")
+    db.add(task); db.flush()
+    row.followup_task_id = task.id
+    db.commit(); db.refresh(task)
+    return DiagnosisFollowupOut(task_id=task.id, scheduled_at=task.scheduled_at, care_type="checkup", created=True)
 
 
 @router.get("/me/ai/conversations", response_model=list[AIConversationOut])
@@ -2635,7 +2774,7 @@ def _truncate(text: str, limit: int = 20) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-_CARE_TYPE_LABEL = {"watering": "浇水", "setup": "检查摆放位置", "overdue": "逾期提醒", "stage": "生长阶段", "check_shade": "检查遮阴", "check_cold": "检查防寒", "check_fix": "检查花盆固定", "weather": "天气风险"}
+_CARE_TYPE_LABEL = {"watering": "浇水", "setup": "检查摆放位置", "overdue": "逾期提醒", "stage": "生长阶段", "check_shade": "检查遮阴", "check_cold": "检查防寒", "check_fix": "检查花盆固定", "weather": "天气风险", "checkup": "复查"}
 
 
 def _send_care_reminder(openid: str, plant_name: str, care_type: str, remark: str, remind_time: datetime) -> bool:

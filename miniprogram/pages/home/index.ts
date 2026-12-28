@@ -12,6 +12,7 @@ const CARE_ICON: Record<string, string> = {
   check_shade: 'sun',
   check_cold: 'shield',
   check_fix: 'wind',
+  checkup: 'calendar',
 };
 
 const CARE_LABEL: Record<string, string> = {
@@ -23,6 +24,7 @@ const CARE_LABEL: Record<string, string> = {
   check_shade: '检查遮阴',
   check_cold: '检查防寒',
   check_fix: '检查花盆固定',
+  checkup: '复查',
 };
 
 Page({

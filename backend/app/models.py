@@ -353,6 +353,7 @@ class DiagnosisJob(Base):
     user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
     user_plant_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("user_plants.id"), nullable=True)
     recognition_job_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    followup_task_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     status: Mapped[str] = mapped_column(String(24))
     symptoms: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     result: Mapped[list | dict | None] = mapped_column(JSON, nullable=True)

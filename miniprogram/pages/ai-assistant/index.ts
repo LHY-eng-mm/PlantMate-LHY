@@ -207,4 +207,29 @@ Page({
   },
   closeSource() { this.setData({ sourceSheetVisible: false }); },
   noop() {},
+
+  async scheduleFollowup(e: any) {
+    const i = Number(e.currentTarget.dataset.i);
+    const msg = this.data.messages[i];
+    if (!msg || !msg.diagnosis || msg.followupLoading || msg.followupDone) return;
+    const diagId = msg.diagnosisId || (msg.diagnosis && msg.diagnosis.diagnosisId);
+    if (!diagId) return;
+    const patch = (p: any) => this.setData({ [`messages[${i}]`]: { ...this.data.messages[i], ...p } });
+    patch({ followupLoading: true });
+    try {
+      await ensureLogin();
+      const res: any = await request<any>(`/me/ai/diagnosis/${diagId}/followup`, 'POST');
+      const m = String(res.scheduled_at || '').match(/^\d{4}-(\d{2})-(\d{2})/);
+      const dateText = m ? `${Number(m[1])}月${Number(m[2])}日` : '';
+      patch({ followupLoading: false, followupDone: true, followupTip: dateText ? `已加入养护日历（${dateText}）· 查看养护日历 ›` : '已加入养护日历 · 查看养护日历 ›' });
+      wx.showToast({ title: '已加入养护日历', icon: 'success' });
+    } catch (error) {
+      patch({ followupLoading: false });
+      wx.showToast({ title: errorMessage(error, '添加复查失败'), icon: 'none' });
+    }
+  },
+
+  goCarePlanFromDiag() {
+    wx.navigateTo({ url: '/pages/care-plan/index' });
+  },
 });

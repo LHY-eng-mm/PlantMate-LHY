@@ -29,6 +29,10 @@
             <view wx:else class="diag-empty">未发现明显异常，或照片信息不足以判断。</view>
             <view wx:if="{{item.diagnosis.careAdvice}}" class="diag-advice">建议：{{item.diagnosis.careAdvice}}</view>
             <view wx:if="{{item.diagnosis.reviewPending}}" class="diag-review">建议人工复核</view>
+            <view class="diag-actions">
+              <view wx:if="{{!item.followupDone}}" class="diag-followup-btn {{item.followupLoading ? 'disabled' : ''}}" data-i="{{index}}" bindtap="scheduleFollowup">{{item.followupLoading ? '正在添加…' : '3 天后复查'}}</view>
+              <view wx:else class="diag-followup-link" bindtap="goCarePlanFromDiag">{{item.followupTip || '已加入养护日历 · 查看养护日历 ›'}}</view>
+            </view>
           </view>
           <block wx:if="{{!item.typing}}">
             <view wx:if="{{item.sources && item.sources.length}}" class="source-row" data-i="{{index}}" bindtap="openSource">

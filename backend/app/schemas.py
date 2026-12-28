@@ -680,3 +680,10 @@ class DiagnosisOut(BaseModel):
     need_review: bool = False
     review_status: str | None = None
     created_at: datetime | None = None
+
+
+class DiagnosisFollowupOut(BaseModel):
+    task_id: int
+    scheduled_at: datetime
+    care_type: str = "checkup"
+    created: bool = True

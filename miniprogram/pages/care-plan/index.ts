@@ -4,6 +4,7 @@ import { applySenior } from '../../utils/senior';
 const CARE_COLOR: Record<string, string> = {
   watering: '#2F7BB0', fertilizing: '#B45309', pruning: '#287856', repotting: '#6D4AA8',
   check_shade: '#C2410C', check_cold: '#2563EB', check_fix: '#5E7066',
+  checkup: '#0F766E',
 };
 const CARE_ACTION: Record<string, string> = {
   watering: '浇水：检查盆土干湿后浇透',
@@ -14,10 +15,12 @@ const CARE_ACTION: Record<string, string> = {
   check_shade: '检查遮阴：移到散射光处避开正午暴晒',
   check_cold: '检查防寒：移入室内或加盖保温，远离冷风口',
   check_fix: '检查花盆固定：加固高处花盆，必要时移入室内',
+  checkup: '复查：对照照片诊断结果，观察症状是否缓解',
 };
 const CARE_LABEL: Record<string, string> = {
   watering: '浇水', fertilizing: '施肥', pruning: '修剪', repotting: '换盆', setup: '检查摆放位置',
   check_shade: '检查遮阴', check_cold: '检查防寒', check_fix: '检查花盆固定',
+  checkup: '复查',
 };
 const WEEK_LABELS = ['一', '二', '三', '四', '五', '六', '日'];
 

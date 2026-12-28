@@ -101,3 +101,36 @@ CALL pm_make_diagnosis_plant_nullable();
 
 DROP PROCEDURE IF EXISTS `pm_add_column_if_not_exists`;
 DROP PROCEDURE IF EXISTS `pm_make_diagnosis_plant_nullable`;
+
+-- ============================================================================
+-- E5：诊断复查任务闭环——diagnosis_jobs 加 followup_task_id（幂等）
+-- ============================================================================
+
+DELIMITER $$
+
+DROP PROCEDURE IF EXISTS `pm_add_column_if_not_exists`$$
+
+CREATE PROCEDURE `pm_add_column_if_not_exists`(
+    IN p_table VARCHAR(64),
+    IN p_column VARCHAR(64),
+    IN p_definition VARCHAR(512)
+)
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = p_table
+          AND COLUMN_NAME = p_column
+    ) THEN
+        SET @pm_ddl = CONCAT('ALTER TABLE `', p_table, '` ADD COLUMN `', p_column, '` ', p_definition);
+        PREPARE pm_stmt FROM @pm_ddl;
+        EXECUTE pm_stmt;
+        DEALLOCATE PREPARE pm_stmt;
+    END IF;
+END$$
+
+DELIMITER ;
+
+CALL pm_add_column_if_not_exists('diagnosis_jobs', 'followup_task_id', "bigint NULL COMMENT '该诊断生成的复查任务 care_tasks.id' AFTER `recognition_job_id`");
+
+DROP PROCEDURE IF EXISTS `pm_add_column_if_not_exists`;
