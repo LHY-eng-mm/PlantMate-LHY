@@ -9,6 +9,9 @@ const CARE_ICON: Record<string, string> = {
   pruning: 'scissors',
   repotting: 'repot',
   setup: 'wind',
+  check_shade: 'sun',
+  check_cold: 'shield',
+  check_fix: 'wind',
 };
 
 const CARE_LABEL: Record<string, string> = {
@@ -17,6 +20,9 @@ const CARE_LABEL: Record<string, string> = {
   pruning: '修剪',
   repotting: '换盆',
   setup: '检查摆放位置',
+  check_shade: '检查遮阴',
+  check_cold: '检查防寒',
+  check_fix: '检查花盆固定',
 };
 
 Page({

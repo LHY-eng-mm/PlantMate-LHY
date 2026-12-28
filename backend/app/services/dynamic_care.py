@@ -19,6 +19,43 @@ MAX_ADJUST_PER_RUN = 200
 HEAT_MORNING_HOUR = 6
 COLD_DELAY_DAYS = 1
 
+# 特殊天气 -> 当日检查任务（rain 不生成，由 D2 顺延负责）
+CHECK_TASK_MAP = {
+    "heat": ("check_shade", "高温：把植物移到散射光处，避开正午暴晒"),
+    "cold": ("check_cold", "低温：把植物移入室内或加盖保温，远离冷风口"),
+    "wind": ("check_fix", "大风：检查并加固高处花盆，必要时移入室内"),
+}
+
+
+def ensure_risk_tasks(db, plant, factors, now) -> int:
+    """按 D1 因子为高温/低温/大风生成当日检查任务（不 commit，返回新建条数）。"""
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    tomorrow_start = today_start + timedelta(days=1)
+    created = 0
+    for factor in factors:
+        if factor["type"] not in CHECK_TASK_MAP:
+            continue
+        care_type, note = CHECK_TASK_MAP[factor["type"]]
+        exists = db.scalar(select(CareTask.id).where(
+            CareTask.user_plant_id == plant.id,
+            CareTask.care_type == care_type,
+            CareTask.scheduled_at >= today_start,
+            CareTask.scheduled_at < tomorrow_start,
+        ).limit(1))
+        if exists:
+            continue
+        if now < today_start.replace(hour=9, minute=0):
+            scheduled_at = today_start.replace(hour=9, minute=0)
+        else:
+            scheduled_at = now.replace(second=0, microsecond=0)
+        db.add(CareTask(
+            user_plant_id=plant.id, care_type=care_type, scheduled_at=scheduled_at,
+            status="pending", note=note, planned_stage=plant.growth_stage,
+            source="weather_risk", reminder_sent_at=now,
+        ))
+        created += 1
+    return created
+
 
 def _tag_for(factor: dict) -> str:
     if factor["type"] == "rain":

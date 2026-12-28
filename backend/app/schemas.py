@@ -225,6 +225,7 @@ class WeatherRiskOut(BaseModel):
     level: str
     title: str
     desc: str
+    action: str = ""
 
 
 class WeatherAffectedTaskOut(BaseModel):

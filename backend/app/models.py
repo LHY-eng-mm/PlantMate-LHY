@@ -225,6 +225,7 @@ class NotificationSetting(Base):
     advance_minutes: Mapped[int] = mapped_column(Integer, default=0)
     city: Mapped[str | None] = mapped_column(String(40))
     last_overdue_reminder_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_risk_reminder_at: Mapped[datetime | None] = mapped_column(DateTime)
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
 

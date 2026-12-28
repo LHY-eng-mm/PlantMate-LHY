@@ -1022,13 +1022,13 @@ def _weather_days(city: str, key: str) -> tuple[WeatherDayOut, WeatherDayOut, bo
 def _weather_risks(today: WeatherDayOut, tomorrow: WeatherDayOut) -> list[WeatherRiskOut]:
     risks: list[WeatherRiskOut] = []
     if today.rain_mm >= 10 or tomorrow.rain_mm >= 10:
-        risks.append(WeatherRiskOut(type="rain", level="warning", title="降雨提醒", desc="降雨，建议把今日/明日浇水任务顺延 1 天"))
+        risks.append(WeatherRiskOut(type="rain", level="warning", title="降雨提醒", desc="降雨，建议把今日/明日浇水任务顺延 1 天", action="把今明两天的浇水任务顺延 1 天，雨后检查盆土排水"))
     if today.temp_max >= 35 or tomorrow.temp_max >= 35:
-        risks.append(WeatherRiskOut(type="heat", level="warning", title="高温提醒", desc="高温，注意遮阴并检查盆土干湿"))
+        risks.append(WeatherRiskOut(type="heat", level="warning", title="高温提醒", desc="高温，注意遮阴并检查盆土干湿", action="把植物移到散射光处避开正午暴晒，清晨适量补水"))
     if today.temp_min <= 5 or tomorrow.temp_min <= 5:
-        risks.append(WeatherRiskOut(type="cold", level="warning", title="低温提醒", desc="低温，注意防寒移入室内"))
+        risks.append(WeatherRiskOut(type="cold", level="warning", title="低温提醒", desc="低温，注意防寒移入室内", action="把植物移入室内或加盖保温，远离窗边冷风口"))
     if today.wind_level >= 6 or tomorrow.wind_level >= 6:
-        risks.append(WeatherRiskOut(type="wind", level="warning", title="大风提醒", desc="大风，检查高处花盆固定"))
+        risks.append(WeatherRiskOut(type="wind", level="warning", title="大风提醒", desc="大风，检查高处花盆固定", action="加固高处花盆或移入室内，检查支架与悬挂绳"))
     return risks
 
 
@@ -2443,7 +2443,7 @@ def _truncate(text: str, limit: int = 20) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-_CARE_TYPE_LABEL = {"watering": "浇水", "setup": "检查摆放位置", "overdue": "逾期提醒", "stage": "生长阶段"}
+_CARE_TYPE_LABEL = {"watering": "浇水", "setup": "检查摆放位置", "overdue": "逾期提醒", "stage": "生长阶段", "check_shade": "检查遮阴", "check_cold": "检查防寒", "check_fix": "检查花盆固定", "weather": "天气风险"}
 
 
 def _send_care_reminder(openid: str, plant_name: str, care_type: str, remark: str, remind_time: datetime) -> bool:
@@ -2574,3 +2574,82 @@ def run_care_lifecycle_scan() -> None:
         db.commit()
     finally:
         db.close()
+
+
+def run_weather_risk_scan() -> dict:
+    """特殊天气主动推送 + 可执行检查任务，返回 {"pushed": int, "tasks": int, "errors": int}。"""
+    from backend.app.services.dynamic_care import ensure_risk_tasks
+    now = datetime.now()
+    current_hm = now.strftime("%H:%M")
+    settings = get_settings()
+    thresholds = {
+        "rain_mm": settings.weather_rain_mm, "heat_c": settings.weather_heat_c,
+        "cold_c": settings.weather_cold_c, "wind_level": settings.weather_wind_level,
+    }
+    pushed = 0
+    tasks_created = 0
+    errors = 0
+    db = SessionLocal()
+    try:
+        plants = list(db.scalars(select(UserPlant).where(UserPlant.archived == False, UserPlant.reminder_enabled == True).order_by(UserPlant.id)).all())
+        if not plants:
+            return {"pushed": 0, "tasks": 0, "errors": 0}
+        user_ids = {p.user_id for p in plants}
+        users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(user_ids))).all()} if user_ids else {}
+        setting_rows = db.scalars(select(NotificationSetting).where(NotificationSetting.user_id.in_(user_ids))).all() if user_ids else []
+        setting_map = {s.user_id: s for s in setting_rows}
+
+        def city_for(uid: int) -> str:
+            s = setting_map.get(uid)
+            city = (s.city or "").strip() if s and s.city else ""
+            return city or settings.weather_city or "南宁"
+
+        # 按城市分组取天气（同轮同城只调一次）
+        from backend.app import api as api_module
+        city_weather: dict[str, tuple] = {}
+        city_errors = [0]
+
+        def weather_for(city: str) -> tuple:
+            if city not in city_weather:
+                try:
+                    city_weather[city] = api_module._weather_days(city, settings.weather_key)
+                except Exception:
+                    city_weather[city] = (None, None, False)
+                    city_errors[0] += 1
+            return city_weather[city]
+
+        # 按 user_id 升序处理
+        for uid in sorted(user_ids):
+            try:
+                user = users.get(uid)
+                setting = setting_map.get(uid)
+                city = city_for(uid)
+                w_today, w_tomorrow, _ = weather_for(city)
+                if w_today is None or w_tomorrow is None:
+                    continue
+                user_plants = [p for p in plants if p.user_id == uid]
+                for plant in user_plants:
+                    species = db.get(PlantSpecies, plant.species_id) if plant.species_id else None
+                    factors = weather_factors.compute_factors(w_today, w_tomorrow, species=species, thresholds=thresholds)
+                    tasks_created += ensure_risk_tasks(db, plant, factors, now)
+                # 风险汇总推送
+                city_factors = weather_factors.compute_factors(w_today, w_tomorrow, species=None, thresholds=thresholds)
+                risk_types = [f["type"] for f in city_factors]
+                if risk_types and user and user.openid and setting and setting.enabled and setting.subscribed \
+                        and setting.start_time <= current_hm <= setting.end_time \
+                        and (setting.last_risk_reminder_at is None or setting.last_risk_reminder_at.date() != now.date()):
+                    names = {"rain": "降雨", "heat": "高温", "cold": "低温", "wind": "大风"}
+                    advice = {"rain": "避雨排水", "heat": "遮阴补水", "cold": "防寒保温", "wind": "固定花盆"}
+                    remark = "、".join(names[t] for t in risk_types) + "天气，注意" + advice[risk_types[0]]
+                    sent = _send_care_reminder(user.openid, city, "weather", remark, now)
+                    if sent:
+                        setting.last_risk_reminder_at = now
+                        pushed += 1
+                db.commit()
+            except Exception:
+                db.rollback()
+                errors += 1
+        errors += city_errors[0]
+    finally:
+        db.close()
+    return {"pushed": pushed, "tasks": tasks_created, "errors": errors}

@@ -21,6 +21,7 @@
 .wrisk{padding:20rpx;border-radius:16rpx;background:#F4F8F5;margin-bottom:16rpx}
 .wrisk-title{font-size:30rpx;font-weight:700;color:var(--pm-title);margin-bottom:8rpx}
 .wrisk-desc{font-size:26rpx;color:#4A5C52;line-height:1.6}
+.wrisk-action{font-size:24rpx;color:#366B52;line-height:1.5;margin-top:6rpx}
 .waffect-title{font-size:28rpx;font-weight:700;color:var(--pm-title);margin:8rpx 0 12rpx}
 .waffect{background:#FFFFFF;border:1rpx solid #EEF4F0;border-radius:16rpx;padding:20rpx;margin-bottom:12rpx}
 .waffect-name{font-size:28rpx;font-weight:600;color:var(--pm-text)}

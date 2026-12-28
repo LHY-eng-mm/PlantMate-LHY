@@ -29,6 +29,7 @@
     <view class="wrisk" wx:for="{{overview.risks}}" wx:key="type">
       <view class="wrisk-title">{{item.title}}</view>
       <view class="wrisk-desc">{{item.desc}}</view>
+      <view wx:if="{{item.action}}" class="wrisk-action">{{item.action}}</view>
     </view>
     <block wx:if="{{overview.affected_tasks.length}}">
       <view class="waffect-title">受影响任务</view>
