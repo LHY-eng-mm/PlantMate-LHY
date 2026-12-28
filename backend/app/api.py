@@ -1787,6 +1787,19 @@ def _faq_sources_for_answer(answer: str) -> list[AISourceOut]:
     return []
 
 
+def _rag_plant_context(db: Session, user_id: int) -> dict:
+    """只读当前用户未归档植物的物种信息，供 RAG 检索加权；异常返回空结构不阻断。"""
+    try:
+        plants = list(db.scalars(select(UserPlant).where(UserPlant.user_id == user_id, UserPlant.archived == False).limit(20)).all())
+        species_ids = [p.species_id for p in plants if p.species_id]
+        names: list[str] = []
+        if species_ids:
+            names = [s.common_name for s in db.scalars(select(PlantSpecies).where(PlantSpecies.id.in_(species_ids))).all()]
+        return {"species_ids": species_ids, "species_names": names}
+    except Exception:
+        return {"species_ids": [], "species_names": []}
+
+
 def _ai_plant_context(db: Session, user_id: int) -> str:
     """只提供当前用户自己的最小必要养护资料，不向模型发送账户或鉴权信息。"""
     plants = list(db.scalars(select(UserPlant).where(UserPlant.user_id == user_id, UserPlant.archived == False)).all())
@@ -1851,11 +1864,23 @@ def ask_ai_assistant(data: AskAIIn, user: User = Depends(current_user), db: Sess
         answer = faq_matches[0][0].answer
         source = "faq"
         sources = [AISourceOut(title=e.title, snippet=_faq_snippet(e.answer), score=e.score) for e, _h in faq_matches[:3]]
+        retrieval_count = 0
     else:
         try:
-            answer = _ask_qwen(question, _ai_plant_context(db, user.id), history)
+            from backend.app.services.knowledge_rag import retrieve, format_reference_block
+            try:
+                hits = retrieve(question, _rag_plant_context(db, user.id), top_n=4, db=db)
+            except Exception:
+                hits = []
+            if hits:
+                context = _ai_plant_context(db, user.id) + "\n\n" + format_reference_block(hits)
+                sources = [AISourceOut(title=h["title"], snippet=h["snippet"], score=h["score"]) for h in hits]
+            else:
+                context = _ai_plant_context(db, user.id)
+                sources = []
+            answer = _ask_qwen(question, context, history)
             source = "qwen"
-            sources: list[AISourceOut] = []
+            retrieval_count = len(sources)
         except HTTPException as error:
             raise error
     db.add_all([
@@ -1864,7 +1889,7 @@ def ask_ai_assistant(data: AskAIIn, user: User = Depends(current_user), db: Sess
     ])
     conversation.updated_at = datetime.now()
     db.commit()
-    return AskAIOut(answer=answer, source=source, conversation_id=conversation.id, sources=sources)
+    return AskAIOut(answer=answer, source=source, conversation_id=conversation.id, sources=sources, retrieval_count=retrieval_count)
 
 
 @router.get("/me/ai/conversations", response_model=list[AIConversationOut])

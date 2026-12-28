@@ -342,6 +342,7 @@ class AskAIOut(BaseModel):
     source: str
     conversation_id: int
     sources: list[AISourceOut] = []
+    retrieval_count: int = 0
 
 
 class AIConversationOut(BaseModel):
