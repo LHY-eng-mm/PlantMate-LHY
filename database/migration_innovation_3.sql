@@ -18,3 +18,36 @@ CREATE TABLE IF NOT EXISTS `knowledge_chunks` (
   KEY `idx_kc_species` (`species_id`),
   KEY `idx_kc_type` (`chunk_type`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ============================================================================
+-- E2：知识来源持久化——给 ai_conversation_messages 加 sources_json（幂等）
+-- ============================================================================
+
+DELIMITER $$
+
+DROP PROCEDURE IF EXISTS `pm_add_column_if_not_exists`$$
+
+CREATE PROCEDURE `pm_add_column_if_not_exists`(
+    IN p_table VARCHAR(64),
+    IN p_column VARCHAR(64),
+    IN p_definition VARCHAR(512)
+)
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = p_table
+          AND COLUMN_NAME = p_column
+    ) THEN
+        SET @pm_ddl = CONCAT('ALTER TABLE `', p_table, '` ADD COLUMN `', p_column, '` ', p_definition);
+        PREPARE pm_stmt FROM @pm_ddl;
+        EXECUTE pm_stmt;
+        DEALLOCATE PREPARE pm_stmt;
+    END IF;
+END$$
+
+DELIMITER ;
+
+CALL pm_add_column_if_not_exists('ai_conversation_messages', 'sources_json', "json NULL COMMENT '助手回答的检索知识来源（JSON 数组：title/snippet/score/chunk_type/source_label）' AFTER `source`");
+
+DROP PROCEDURE IF EXISTS `pm_add_column_if_not_exists`;

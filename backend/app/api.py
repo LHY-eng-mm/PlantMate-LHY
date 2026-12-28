@@ -1787,6 +1787,43 @@ def _faq_sources_for_answer(answer: str) -> list[AISourceOut]:
     return []
 
 
+def _message_sources(message) -> list[dict]:
+    """从消息生成来源列表（持久化优先，其次 FAQ 反查）；不修改数据库。"""
+    if message.role != "assistant":
+        return []
+    if message.sources_json:
+        out: list[dict] = []
+        for item in message.sources_json:
+            if not isinstance(item, dict):
+                continue
+            title = item.get("title")
+            snippet = item.get("snippet")
+            if not isinstance(title, str) or not isinstance(snippet, str):
+                continue
+            try:
+                score = int(item.get("score"))
+            except (TypeError, ValueError):
+                continue
+            score = max(0, min(100, score))
+            out.append({
+                "title": title,
+                "snippet": snippet,
+                "score": score,
+                "chunk_type": item.get("chunk_type"),
+                "source_label": item.get("source_label"),
+            })
+        if out:
+            return out
+    if message.source == "faq":
+        faq_sources = _faq_sources_for_answer(message.content)
+        if faq_sources:
+            return [{
+                "title": s.title, "snippet": s.snippet, "score": s.score,
+                "chunk_type": "faq", "source_label": "常见养护问答库",
+            } for s in faq_sources]
+    return []
+
+
 def _rag_plant_context(db: Session, user_id: int) -> dict:
     """只读当前用户未归档植物的物种信息，供 RAG 检索加权；异常返回空结构不阻断。"""
     try:
@@ -1865,6 +1902,7 @@ def ask_ai_assistant(data: AskAIIn, user: User = Depends(current_user), db: Sess
         source = "faq"
         sources = [AISourceOut(title=e.title, snippet=_faq_snippet(e.answer), score=e.score) for e, _h in faq_matches[:3]]
         retrieval_count = 0
+        persisted_sources = None
     else:
         try:
             from backend.app.services.knowledge_rag import retrieve, format_reference_block
@@ -1875,9 +1913,11 @@ def ask_ai_assistant(data: AskAIIn, user: User = Depends(current_user), db: Sess
             if hits:
                 context = _ai_plant_context(db, user.id) + "\n\n" + format_reference_block(hits)
                 sources = [AISourceOut(title=h["title"], snippet=h["snippet"], score=h["score"]) for h in hits]
+                persisted_sources = [{"title": h["title"], "snippet": h["snippet"], "score": int(h["score"]), "chunk_type": h["chunk_type"], "source_label": h["source_label"]} for h in hits]
             else:
                 context = _ai_plant_context(db, user.id)
                 sources = []
+                persisted_sources = None
             answer = _ask_qwen(question, context, history)
             source = "qwen"
             retrieval_count = len(sources)
@@ -1885,7 +1925,7 @@ def ask_ai_assistant(data: AskAIIn, user: User = Depends(current_user), db: Sess
             raise error
     db.add_all([
         AIConversationMessage(conversation_id=conversation.id, role="user", content=question),
-        AIConversationMessage(conversation_id=conversation.id, role="assistant", content=answer, source=source),
+        AIConversationMessage(conversation_id=conversation.id, role="assistant", content=answer, source=source, sources_json=persisted_sources),
     ])
     conversation.updated_at = datetime.now()
     db.commit()
@@ -1904,9 +1944,7 @@ def ai_conversation_messages(conversation_id: int, user: User = Depends(current_
     rows = list(db.scalars(select(AIConversationMessage).where(AIConversationMessage.conversation_id == conversation_id).order_by(AIConversationMessage.created_at, AIConversationMessage.id)).all())
     result: list[AIConversationMessageOut] = []
     for m in rows:
-        sources: list[AISourceOut] = []
-        if m.role == "assistant" and m.source == "faq":
-            sources = _faq_sources_for_answer(m.content)
+        sources = [AISourceOut(title=s["title"], snippet=s["snippet"], score=s["score"]) for s in _message_sources(m)]
         result.append(AIConversationMessageOut(
             id=m.id, role=m.role, content=m.content, source=m.source,
             created_at=m.created_at, sources=sources,
@@ -2056,7 +2094,7 @@ def admin_ai_conversation_detail(conversation_id:int,_:AdminUser=Depends(current
     if not conversation:raise HTTPException(404,"会话不存在")
     user=db.get(User,conversation.user_id)
     messages=list(db.scalars(select(AIConversationMessage).where(AIConversationMessage.conversation_id==conversation_id).order_by(AIConversationMessage.created_at,AIConversationMessage.id)).all())
-    return {"id":conversation.id,"title":conversation.title,"user":{"id":user.id,"nickname":user.nickname,"avatar_url":user.avatar_url} if user else None,"messages":[{"id":m.id,"sequence":index+1,"role":m.role,"content":m.content,"source":m.source,"created_at":m.created_at} for index,m in enumerate(messages)]}
+    return {"id":conversation.id,"title":conversation.title,"user":{"id":user.id,"nickname":user.nickname,"avatar_url":user.avatar_url} if user else None,"messages":[{"id":m.id,"sequence":index+1,"role":m.role,"content":m.content,"source":m.source,"created_at":m.created_at,"sources":_message_sources(m)} for index,m in enumerate(messages)]}
 
 @router.delete("/admin/ai/conversations/{conversation_id}",status_code=204)
 def admin_delete_ai_conversation(conversation_id:int,_:AdminUser=Depends(current_admin),db:Session=Depends(get_db)):
