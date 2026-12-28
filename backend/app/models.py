@@ -345,3 +345,18 @@ class RecognitionJob(Base):
     selected_species_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class DiagnosisJob(Base):
+    __tablename__ = "diagnosis_jobs"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    user_plant_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("user_plants.id"), nullable=True)
+    recognition_job_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    status: Mapped[str] = mapped_column(String(24))
+    symptoms: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    result: Mapped[list | dict | None] = mapped_column(JSON, nullable=True)
+    confidence: Mapped[float | None] = mapped_column(Numeric(5, 4), nullable=True)
+    severity: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    review_status: Mapped[str] = mapped_column(String(24), default="not_required")
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

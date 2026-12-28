@@ -13,6 +13,25 @@ function fmtTime(iso?: string) {
   return `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`;
 }
 
+function diagView(d: any) {
+  const severityLabelMap: any = { low: '轻微', medium: '中等', high: '较严重' };
+  return {
+    status: d.status,
+    symptomsText: (d.symptoms || []).join('、'),
+    candidates: (d.candidates || []).map((c: any) => ({
+      name: c.name,
+      reason: c.reason || '',
+      severity: c.severity || 'medium',
+      severityLabel: severityLabelMap[c.severity] || '中等',
+      confidencePct: Math.round((Number(c.confidence) || 0) * 100),
+    })),
+    careAdvice: d.care_advice || '',
+    reviewPending: !!(d.review_status === 'pending' || d.need_review),
+    diagnosisId: d.diagnosis_id || 0,
+    message: d.message || '',
+  };
+}
+
 Page({
   data: {
     messages: [{ role: 'assistant', text: GREETING, source: '', sources: null, time: '' }] as any[],
@@ -137,22 +156,42 @@ Page({
         this.setData({ messages, sending: true });
         this.scrollTo(messages.length - 1);
         (async () => {
+          let uploaded: any = null;
           try {
             await ensureLogin();
-            const uploaded: any = await uploadImage(path, '/me/ai/images');
-            const next = this.data.messages.map((m: any, i: number) => {
+            uploaded = await uploadImage(path, '/me/ai/images');
+            const afterUpload = this.data.messages.map((m: any, i: number) => {
               if (i === userIndex) return { ...m, image: fileUrl(uploaded.image_url), localImage: path };
               if (i === userIndex + 1) return { role: 'assistant', text: '照片已上传，正在识别生长异常…', source: '', sources: null, jobId: uploaded.job_id, imageUrl: uploaded.image_url, time: fmtTime() };
               return m;
             });
+            this.setData({ messages: afterUpload });
+            this.scrollTo(afterUpload.length - 1);
+          } catch (error) {
+            const failed = this.data.messages.map((m: any, i: number) => (i === userIndex + 1
+              ? { role: 'assistant', text: IMAGE_REPLY, source: '', sources: null, time: fmtTime() }
+              : m));
+            this.setData({ messages: failed });
+            this.scrollTo(failed.length - 1);
+            return;
+          }
+          try {
+            const res = await request<any>('/me/ai/diagnosis', 'POST', { recognition_job_id: uploaded.job_id });
+            const next = this.data.messages.map((m: any, i: number) => {
+              if (i !== userIndex + 1) return m;
+              if (res.status === 'succeeded') {
+                return { role: 'assistant', text: '已完成照片诊断，结果仅供参考，不作为确诊依据：', diagnosis: diagView(res), source: '', sources: null, jobId: uploaded.job_id, diagnosisId: res.diagnosis_id, time: fmtTime() };
+              }
+              return { role: 'assistant', text: res.message || '照片诊断暂不可用，请稍后重试，或补充描述症状。', source: '', sources: null, time: fmtTime() };
+            });
             this.setData({ messages: next });
             this.scrollTo(next.length - 1);
           } catch (error) {
-            const next = this.data.messages.map((m: any, i: number) => (i === userIndex + 1
-              ? { role: 'assistant', text: IMAGE_REPLY, source: '', sources: null, time: fmtTime() }
+            const failed = this.data.messages.map((m: any, i: number) => (i === userIndex + 1
+              ? { role: 'assistant', text: '照片诊断暂不可用，请稍后重试，或补充描述症状。', source: '', sources: null, time: fmtTime() }
               : m));
-            this.setData({ messages: next });
-            this.scrollTo(next.length - 1);
+            this.setData({ messages: failed });
+            this.scrollTo(failed.length - 1);
           } finally {
             this.setData({ sending: false });
           }

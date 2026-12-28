@@ -51,3 +51,53 @@ DELIMITER ;
 CALL pm_add_column_if_not_exists('ai_conversation_messages', 'sources_json', "json NULL COMMENT '助手回答的检索知识来源（JSON 数组：title/snippet/score/chunk_type/source_label）' AFTER `source`");
 
 DROP PROCEDURE IF EXISTS `pm_add_column_if_not_exists`;
+
+-- ============================================================================
+-- E4：多模态诊断——diagnosis_jobs 加 recognition_job_id、user_plant_id 改可空（幂等）
+-- ============================================================================
+
+DELIMITER $$
+
+DROP PROCEDURE IF EXISTS `pm_add_column_if_not_exists`$$
+
+CREATE PROCEDURE `pm_add_column_if_not_exists`(
+    IN p_table VARCHAR(64),
+    IN p_column VARCHAR(64),
+    IN p_definition VARCHAR(512)
+)
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = p_table
+          AND COLUMN_NAME = p_column
+    ) THEN
+        SET @pm_ddl = CONCAT('ALTER TABLE `', p_table, '` ADD COLUMN `', p_column, '` ', p_definition);
+        PREPARE pm_stmt FROM @pm_ddl;
+        EXECUTE pm_stmt;
+        DEALLOCATE PREPARE pm_stmt;
+    END IF;
+END$$
+
+DROP PROCEDURE IF EXISTS `pm_make_diagnosis_plant_nullable`$$
+
+CREATE PROCEDURE `pm_make_diagnosis_plant_nullable`()
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = 'diagnosis_jobs'
+          AND COLUMN_NAME = 'user_plant_id'
+          AND IS_NULLABLE = 'NO'
+    ) THEN
+        ALTER TABLE `diagnosis_jobs` MODIFY COLUMN `user_plant_id` bigint NULL COMMENT '关联用户植物（可空）';
+    END IF;
+END$$
+
+DELIMITER ;
+
+CALL pm_add_column_if_not_exists('diagnosis_jobs', 'recognition_job_id', "bigint NULL COMMENT '关联识别任务 recognition_jobs.id' AFTER `user_plant_id`");
+CALL pm_make_diagnosis_plant_nullable();
+
+DROP PROCEDURE IF EXISTS `pm_add_column_if_not_exists`;
+DROP PROCEDURE IF EXISTS `pm_make_diagnosis_plant_nullable`;

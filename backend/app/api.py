@@ -11,7 +11,7 @@ from .core.config import get_settings
 from .core.database import SessionLocal, get_db
 from .core.security import create_token, verify_password
 from .dependencies import current_admin, current_user, current_user_optional
-from .models import (AIConversation, AIConversationMessage, AdminUser, CareTask, EnvironmentProfile, GardenPlanItem, GardenPlanScheme, NotificationSetting, PersonalizedCarePlan, PlantCostCatalog, PlantGrowthRecord, PlantPairRule, PlantRecommendationCard,
+from .models import (AIConversation, AIConversationMessage, AdminUser, CareTask, DiagnosisJob, EnvironmentProfile, GardenPlanItem, GardenPlanScheme, NotificationSetting, PersonalizedCarePlan, PlantCostCatalog, PlantGrowthRecord, PlantPairRule, PlantRecommendationCard,
                      PlantSpecies, QuestionnaireOption, QuestionnaireQuestion, RecognitionJob, RecommendationAlgorithmConfig, RecommendationProfile, SavedRecommendation, TaskAdjustment, User, UserPlant)
 from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, EnvironmentProfileOut, NotificationSettingIn,
                       NotificationSettingOut, PlantListOut, PlantOut, PlantReminderIn, QuestionnaireIn, RecommendationCard,
@@ -24,8 +24,8 @@ from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, 
                       GardenPlanGenerateIn, GardenPlanGenerateOut, GardenPlanOut, GardenPlanSummaryOut,
                       GardenPlanApplyOut, GardenPlanApplyStatusOut,
                       PlantCostOut, PlantCostIn, PlantPairRuleOut, PlantPairRuleIn, PlantPairRuleUpdateIn,
-                      CareStatsPlantOut, CareStatsTypeOut, CareStageCountOut, CareStatsOut, NextTaskOut, WeatherFactorOut, TaskAdjustmentOut, TaskAdjustmentBrief, CareSavingsOut, RecognitionImageOut, RecognitionJobOut)
-from .services import garden_planner, garden_data, growth_stage, task_planner, weather_factors
+                      CareStatsPlantOut, CareStatsTypeOut, CareStageCountOut, CareStatsOut, NextTaskOut, WeatherFactorOut, TaskAdjustmentOut, TaskAdjustmentBrief, CareSavingsOut, RecognitionImageOut, RecognitionJobOut, DiagnosisIn, DiagnosisOut, DiagnosisCandidateOut)
+from .services import garden_planner, garden_data, growth_stage, task_planner, weather_factors, vision_diagnosis
 
 router = APIRouter(prefix="/api/v1")
 
@@ -1954,7 +1954,103 @@ def get_recognition_job(job_id: int, user: User = Depends(current_user), db: Ses
     job = db.scalar(select(RecognitionJob).where(RecognitionJob.id == job_id, RecognitionJob.user_id == user.id))
     if not job:
         raise HTTPException(404, "识别任务不存在")
-    return RecognitionJobOut(job_id=job.id, status=job.status, image_url=job.image_path, diagnosis_id=None, created_at=job.created_at)
+    diagnosis_id = db.scalar(select(DiagnosisJob.id).where(DiagnosisJob.recognition_job_id == job.id, DiagnosisJob.user_id == user.id).order_by(DiagnosisJob.id.desc()).limit(1))
+    return RecognitionJobOut(job_id=job.id, status=job.status, image_url=job.image_path, diagnosis_id=diagnosis_id, created_at=job.created_at)
+
+
+def _diagnosis_out(row: DiagnosisJob) -> DiagnosisOut:
+    result = row.result or {}
+    candidates = [
+        DiagnosisCandidateOut(**c)
+        for c in (result.get("candidates") or [])
+        if isinstance(c, dict) and isinstance(c.get("name"), str) and isinstance(c.get("reason"), str)
+    ]
+    need_review = bool(result.get("need_review", False))
+    return DiagnosisOut(
+        diagnosis_id=row.id, recognition_job_id=row.recognition_job_id, status=row.status, message="",
+        symptoms=list(row.symptoms or []), candidates=candidates,
+        care_advice=result.get("care_advice", ""),
+        confidence=float(row.confidence) if row.confidence is not None else None,
+        severity=row.severity, need_review=need_review, review_status=row.review_status, created_at=row.created_at,
+    )
+
+
+def _diagnosis_context(db: Session, user: User, plant: UserPlant | None, note: str | None) -> str:
+    base = _ai_plant_context(db, user.id)
+    lines: list[str] = []
+    if plant is not None:
+        species = db.get(PlantSpecies, plant.species_id) if plant.species_id else None
+        species_name = species.common_name if species else "未识别品种"
+        stage = _stage_label(plant.growth_stage) or plant.growth_stage
+        lines.append(f"本次咨询植物：{plant.nickname}（{species_name}），摆放在 {plant.location_name}，生长阶段：{stage}。")
+    if note:
+        lines.append(f"用户补充描述：{note}")
+    return "\n".join(lines + [base]) if lines else base
+
+
+@router.post("/me/ai/diagnosis", response_model=DiagnosisOut)
+def create_diagnosis(data: DiagnosisIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    job = db.scalar(select(RecognitionJob).where(RecognitionJob.id == data.recognition_job_id, RecognitionJob.user_id == user.id))
+    if not job:
+        raise HTTPException(404, "识别任务不存在")
+    plant = None
+    if data.user_plant_id is not None:
+        plant = db.scalar(select(UserPlant).where(UserPlant.id == data.user_plant_id, UserPlant.user_id == user.id))
+        if not plant:
+            raise HTTPException(404, "植物不存在")
+    existing = db.scalar(select(DiagnosisJob).where(
+        DiagnosisJob.user_id == user.id, DiagnosisJob.recognition_job_id == job.id, DiagnosisJob.status == "succeeded"
+    ).order_by(DiagnosisJob.id.desc()).limit(1))
+    if existing:
+        return _diagnosis_out(existing)
+    filename = Path(job.image_path).name
+    abs_path = Path(get_settings().upload_dir) / "diagnosis" / filename
+    if not abs_path.exists():
+        raise HTTPException(404, "诊断图片不存在")
+    result = vision_diagnosis.diagnose_image(str(abs_path), _diagnosis_context(db, user, plant, data.note), data.note)
+    if result["status"] != "succeeded":
+        job.status = "failed"
+        job.error_code = "vision_unavailable"
+        db.commit()
+        return DiagnosisOut(diagnosis_id=None, recognition_job_id=job.id, status="unavailable",
+                            message=result.get("message") or "照片诊断服务暂时不可用，请稍后重试或补充描述症状。")
+    candidates = result["candidates"]
+    top_confidence = round(max(c["confidence"] for c in candidates), 4) if candidates else None
+    severity_order = {"high": 3, "medium": 2, "low": 1}
+    severity = max((c["severity"] for c in candidates), key=lambda s: severity_order.get(s, 0), default=None)
+    need_review = bool(result.get("need_review")) or (
+        bool(candidates) and ((top_confidence is not None and top_confidence < 0.6) or any(c["severity"] == "high" for c in candidates))
+    )
+    review_status = "pending" if need_review else "not_required"
+    # selected_species_id：按置信度从高到低第一个与 published 物种名精确相等的候选
+    selected_species_id = None
+    if candidates:
+        published_names = {s.common_name: s.id for s in db.scalars(select(PlantSpecies).where(PlantSpecies.status == "published")).all()}
+        for c in candidates:
+            if c["name"] in published_names:
+                selected_species_id = published_names[c["name"]]
+                break
+    row = DiagnosisJob(
+        user_id=user.id, user_plant_id=plant.id if plant else None, recognition_job_id=job.id,
+        status="succeeded", symptoms=result.get("symptoms") or [],
+        result={"candidates": candidates, "care_advice": result.get("care_advice", ""), "need_review": need_review},
+        confidence=top_confidence, severity=severity, review_status=review_status,
+    )
+    job.status = "succeeded"
+    job.candidates = [{"name": c["name"], "confidence": c["confidence"], "severity": c["severity"]} for c in candidates]
+    job.confidence = top_confidence
+    job.error_code = None
+    job.selected_species_id = selected_species_id
+    db.add(row); db.commit(); db.refresh(row)
+    return _diagnosis_out(row)
+
+
+@router.get("/me/ai/diagnosis/{diagnosis_id}", response_model=DiagnosisOut)
+def get_diagnosis(diagnosis_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    row = db.scalar(select(DiagnosisJob).where(DiagnosisJob.id == diagnosis_id, DiagnosisJob.user_id == user.id))
+    if not row:
+        raise HTTPException(404, "诊断记录不存在")
+    return _diagnosis_out(row)
 
 
 @router.get("/me/ai/conversations", response_model=list[AIConversationOut])

@@ -65,3 +65,15 @@
 .source-item-score{font-size:24rpx;color:#1B5E40;background:#EAF6EF;border-radius:999rpx;padding:0 12rpx;height:40rpx;display:flex;align-items:center;flex-shrink:0;margin-left:12rpx}
 .source-item-snippet{font-size:26rpx;color:var(--pm-text-2);line-height:1.6;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .source-footer{font-size:24rpx;color:var(--pm-text-3);text-align:center;margin-top:12rpx}
+
+.diag-card{max-width:100%;box-sizing:border-box;margin-top:12rpx;padding:20rpx 22rpx;background:#FFFFFF;border:1rpx solid #DCEDE3;border-radius:20rpx}
+.diag-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10rpx}.diag-title{font-size:28rpx;font-weight:700;color:var(--pm-title)}.diag-tip{font-size:22rpx;color:var(--pm-text-3)}
+.diag-symptoms{font-size:24rpx;color:var(--pm-text-2);line-height:1.6;margin-bottom:10rpx}
+.diag-cand{padding:12rpx 0;border-top:1rpx solid #EEF4F0}.diag-cand:first-child{border-top:none;padding-top:0}
+.diag-cand-head{display:flex;align-items:center;gap:10rpx;flex-wrap:wrap}.diag-cand-name{font-size:28rpx;font-weight:600;color:var(--pm-text)}.diag-conf{font-size:22rpx;color:var(--pm-text-3);margin-left:auto}
+.diag-sev{font-size:22rpx;border-radius:999rpx;padding:2rpx 12rpx;line-height:1.6}.sev-low{background:#EAF6EF;color:#1B5E40}.sev-medium{background:#FFF4E5;color:#B25E09}.sev-high{background:#FDECEA;color:#B42318}
+.diag-reason{font-size:24rpx;color:var(--pm-text-2);line-height:1.6;margin-top:6rpx}
+.diag-empty{font-size:24rpx;color:var(--pm-text-2);line-height:1.6}
+.diag-advice{font-size:24rpx;color:var(--pm-text);line-height:1.65;margin-top:10rpx;padding-top:10rpx;border-top:1rpx solid #EEF4F0}
+.diag-review{margin-top:10rpx;font-size:24rpx;color:#B25E09;background:#FFF4E5;border-radius:10rpx;padding:6rpx 12rpx;display:inline-block}
+.page.senior .diag-title,.page.senior .diag-cand-name,.page.senior .diag-advice{font-size:30rpx!important}.page.senior .diag-symptoms,.page.senior .diag-reason,.page.senior .diag-empty,.page.senior .diag-conf,.page.senior .diag-sev,.page.senior .diag-review{font-size:26rpx!important}

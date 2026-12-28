@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     dashscope_api_key: str = ""
     dashscope_base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
     dashscope_model: str = "qwen-plus"
+    dashscope_vision_model: str = "qwen3-vl-plus"
     qweather_key: str = ""
     qweather_api_key: str = ""
     qweather_api_host: str = ""

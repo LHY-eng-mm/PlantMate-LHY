@@ -652,3 +652,31 @@ class RecognitionJobOut(BaseModel):
     image_url: str
     diagnosis_id: int | None = None
     created_at: datetime
+
+
+class DiagnosisIn(BaseModel):
+    recognition_job_id: int
+    user_plant_id: int | None = None
+    note: str | None = Field(default=None, max_length=200)
+
+
+class DiagnosisCandidateOut(BaseModel):
+    name: str
+    confidence: float
+    severity: str
+    reason: str
+
+
+class DiagnosisOut(BaseModel):
+    diagnosis_id: int | None = None
+    recognition_job_id: int
+    status: str
+    message: str = ""
+    symptoms: list[str] = []
+    candidates: list[DiagnosisCandidateOut] = []
+    care_advice: str = ""
+    confidence: float | None = None
+    severity: str | None = None
+    need_review: bool = False
+    review_status: str | None = None
+    created_at: datetime | None = None

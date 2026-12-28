@@ -17,6 +17,19 @@
             </block>
             <block wx:else>{{item.text}}</block>
           </view>
+          <view wx:if="{{!item.typing && item.diagnosis}}" class="diag-card">
+            <view class="diag-head"><text class="diag-title">照片诊断</text><text class="diag-tip">仅供参考</text></view>
+            <view wx:if="{{item.diagnosis.symptomsText}}" class="diag-symptoms">观察到的症状：{{item.diagnosis.symptomsText}}</view>
+            <view wx:if="{{item.diagnosis.candidates.length}}" class="diag-cands">
+              <view class="diag-cand" wx:for="{{item.diagnosis.candidates}}" wx:for-item="cand" wx:key="name">
+                <view class="diag-cand-head"><text class="diag-cand-name">{{cand.name}}</text><text class="diag-sev sev-{{cand.severity}}">{{cand.severityLabel}}</text><text class="diag-conf">置信度 {{cand.confidencePct}}%</text></view>
+                <view class="diag-reason">{{cand.reason}}</view>
+              </view>
+            </view>
+            <view wx:else class="diag-empty">未发现明显异常，或照片信息不足以判断。</view>
+            <view wx:if="{{item.diagnosis.careAdvice}}" class="diag-advice">建议：{{item.diagnosis.careAdvice}}</view>
+            <view wx:if="{{item.diagnosis.reviewPending}}" class="diag-review">建议人工复核</view>
+          </view>
           <block wx:if="{{!item.typing}}">
             <view wx:if="{{item.sources && item.sources.length}}" class="source-row" data-i="{{index}}" bindtap="openSource">
               <pm-icon name="book" tone="green" size="32"/>
