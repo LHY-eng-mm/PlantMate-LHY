@@ -246,6 +246,13 @@ class WeatherFactorOut(BaseModel):
     reason: str
 
 
+class CareSavingsOut(BaseModel):
+    saved_watering_count: int = 0
+    estimated_water_liters: float = 0.0
+    adjusted_task_count: int = 0
+    reverted_count: int = 0
+
+
 class WeatherOverviewOut(BaseModel):
     city: str
     updated_at: str
@@ -255,6 +262,7 @@ class WeatherOverviewOut(BaseModel):
     risks: list[WeatherRiskOut]
     affected_tasks: list[WeatherAffectedTaskOut]
     factors: list[WeatherFactorOut] = []
+    savings: CareSavingsOut | None = None
 
 
 class WxacodeIn(BaseModel):

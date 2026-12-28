@@ -48,6 +48,7 @@
         </view>
       </view>
       <view class="overview-status">{{overviewStatus}}</view>
+      <view wx:if="{{savingsText}}" class="overview-savings">{{savingsText}}</view>
     </view>
 
     <!-- 快捷入口 -->

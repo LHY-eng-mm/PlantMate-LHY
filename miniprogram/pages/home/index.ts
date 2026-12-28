@@ -53,6 +53,7 @@ Page({
     statsExpanded: false,
     nextTask: null as any,
     revertId: 0,
+    savingsText: '',
   },
 
   async onShow() {
@@ -105,21 +106,22 @@ Page({
       if (me && me.nickname) this.setData({ nickname: me.nickname });
       if (!status.completed) {
         const payload = { completed: false, taskGroups: [], saved: [], nickname: this.data.nickname };
-        this.setData({ ...payload, status: 'done', showRefreshBanner: false, careStats: null, statsView: null, nextTask: null });
+        this.setData({ ...payload, status: 'done', showRefreshBanner: false, careStats: null, statsView: null, nextTask: null, savingsText: '' });
         this.writeCache(payload);
         this.recomputeStats();
         this.updateBadge();
         return;
       }
-      const [saved, taskGroups, stats, next] = await Promise.all([
+      const [saved, taskGroups, stats, next, savings] = await Promise.all([
         request<any[]>('/me/recommendations/saved'),
         request<any[]>('/me/tasks'),
         request<any>('/me/care/stats').catch(() => null),
         request<any>('/me/tasks/next').catch(() => null),
+        request<any>('/me/care/savings').catch(() => null),
       ]);
       const mapped = this.mapData(saved, taskGroups);
       const payload = { completed: true, taskGroups: mapped.taskGroups, saved: mapped.saved };
-      this.setData({ ...payload, status: 'done', showRefreshBanner: false, careStats: stats, statsView: this.buildStatsView(stats), nextTask: this.buildNextTask(next) });
+      this.setData({ ...payload, status: 'done', showRefreshBanner: false, careStats: stats, statsView: this.buildStatsView(stats), nextTask: this.buildNextTask(next), savingsText: this.buildSavingsText(savings) });
       this.writeCache(payload);
       this.recomputeStats();
       this.updateBadge();
@@ -298,6 +300,15 @@ Page({
     const nt = this.data.nextTask;
     if (!nt) return;
     wx.navigateTo({ url: `/pages/care-plan/index?id=${nt.plantId}&nickname=${encodeURIComponent(nt.nickname)}` });
+  },
+
+  buildSavingsText(s: any) {
+    if (!s) return '';
+    const n = Number(s.saved_watering_count) || 0;
+    if (n <= 0) return '';
+    const liters = Number(s.estimated_water_liters) || 0;
+    const litersText = String(Math.round(liters * 10) / 10);
+    return `本月因降雨减少 ${n} 次浇水，约省 ${litersText} L 水`;
   },
 
   updateBadge() {

@@ -39,6 +39,7 @@
         <view class="waffect-reason">{{item.reason}}</view>
       </view>
     </block>
+    <view wx:if="{{savingsText}}" class="wsaving">{{savingsText}}</view>
   </scroll-view>
   <view wx:if="{{overview.affected_tasks.length}}" class="wpostpone-btn {{postponing ? 'disabled' : ''}}" bindtap="postponeAll">{{postponing ? '顺延中…' : '一键顺延这 ' + overview.affected_tasks.length + ' 项浇水'}}</view>
 </view>

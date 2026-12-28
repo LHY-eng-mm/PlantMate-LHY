@@ -24,7 +24,7 @@ from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, 
                       GardenPlanGenerateIn, GardenPlanGenerateOut, GardenPlanOut, GardenPlanSummaryOut,
                       GardenPlanApplyOut, GardenPlanApplyStatusOut,
                       PlantCostOut, PlantCostIn, PlantPairRuleOut, PlantPairRuleIn, PlantPairRuleUpdateIn,
-                      CareStatsPlantOut, CareStatsTypeOut, CareStageCountOut, CareStatsOut, NextTaskOut, WeatherFactorOut, TaskAdjustmentOut, TaskAdjustmentBrief)
+                      CareStatsPlantOut, CareStatsTypeOut, CareStageCountOut, CareStatsOut, NextTaskOut, WeatherFactorOut, TaskAdjustmentOut, TaskAdjustmentBrief, CareSavingsOut)
 from .services import garden_planner, garden_data, growth_stage, task_planner, weather_factors
 
 router = APIRouter(prefix="/api/v1")
@@ -747,6 +747,12 @@ def next_task(user: User = Depends(current_user), db: Session = Depends(get_db))
     )
 
 
+@router.get("/me/care/savings", response_model=CareSavingsOut)
+def care_savings(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    from backend.app.services.dynamic_care import compute_care_savings
+    return CareSavingsOut(**compute_care_savings(db, user.id))
+
+
 def _adjustment_out(adj: TaskAdjustment, task: CareTask, plant: UserPlant) -> TaskAdjustmentOut:
     return TaskAdjustmentOut(
         id=adj.id, task_id=adj.task_id, user_plant_id=adj.user_plant_id, nickname=plant.nickname,
@@ -1076,6 +1082,7 @@ def _affected_tasks(db: Session, user_id: int, today: WeatherDayOut, tomorrow: W
 
 @router.get("/weather/overview", response_model=WeatherOverviewOut)
 def weather_overview(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    from backend.app.services.dynamic_care import compute_care_savings
     settings = get_settings()
     # 用户级城市：用户 city > settings.weather_city > 南宁
     setting = db.scalar(select(NotificationSetting).where(NotificationSetting.user_id == user.id))
@@ -1095,6 +1102,7 @@ def weather_overview(user: User = Depends(current_user), db: Session = Depends(g
             thresholds={"rain_mm": settings.weather_rain_mm, "heat_c": settings.weather_heat_c,
                         "cold_c": settings.weather_cold_c, "wind_level": settings.weather_wind_level},
         )],
+        savings=CareSavingsOut(**compute_care_savings(db, user.id)),
     )
 
 

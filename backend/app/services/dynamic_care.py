@@ -18,6 +18,7 @@ WINDOW_DAYS = 2
 MAX_ADJUST_PER_RUN = 200
 HEAT_MORNING_HOUR = 6
 COLD_DELAY_DAYS = 1
+WATER_LITERS_PER_SAVED_WATERING = 0.5
 
 # 特殊天气 -> 当日检查任务（rain 不生成，由 D2 顺延负责）
 CHECK_TASK_MAP = {
@@ -211,3 +212,39 @@ def run_dynamic_care_adjust() -> dict:
     finally:
         db.close()
     return {"adjusted": adjusted, "errors": errors}
+
+
+def compute_care_savings(db, user_id: int, now: datetime | None = None) -> dict:
+    """近 30 天 rain 因子自动顺延且最终未执行的浇水任务节水统计（只读，不写库）。"""
+    now = now or datetime.now()
+    since = now - timedelta(days=30)
+    rows = db.execute(
+        select(TaskAdjustment, CareTask)
+        .join(CareTask, TaskAdjustment.task_id == CareTask.id)
+        .join(UserPlant, TaskAdjustment.user_plant_id == UserPlant.id)
+        .where(
+            UserPlant.user_id == user_id,
+            TaskAdjustment.factor_type == "rain",
+            TaskAdjustment.created_at >= since,
+        )
+    ).all()
+    adjusted_task_count = len(rows)
+    reverted_count = 0
+    saved_watering_count = 0
+    for adj, task in rows:
+        if adj.reverted_at is not None:
+            reverted_count += 1
+            continue
+        if task.care_type != "watering":
+            continue
+        if task.status in ("skipped", "cancelled"):
+            saved_watering_count += 1
+        elif task.status in ("pending", "postponed") and task.scheduled_at < now:
+            saved_watering_count += 1
+    estimated_water_liters = round(saved_watering_count * WATER_LITERS_PER_SAVED_WATERING, 1)
+    return {
+        "saved_watering_count": saved_watering_count,
+        "estimated_water_liters": estimated_water_liters,
+        "adjusted_task_count": adjusted_task_count,
+        "reverted_count": reverted_count,
+    }

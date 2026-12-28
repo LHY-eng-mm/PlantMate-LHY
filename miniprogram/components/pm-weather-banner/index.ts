@@ -19,6 +19,7 @@ Component({
     riskIcon: 'drop',
     riskTone: 'amber',
     adjustedCount: 0,
+    savingsText: '',
   },
 
   lifetimes: {
@@ -35,15 +36,23 @@ Component({
         const data = await request<any>('/weather/overview');
         const firstRisk = (data.risks && data.risks.length) ? data.risks[0] : null;
         const affected_tasks = (data.affected_tasks || []).map((t: any) => ({ ...t, dateLabel: fmtDateTime(t.scheduled_at) }));
+        const n = Number(data.savings && data.savings.saved_watering_count) || 0;
+        let savingsText = '动态养护已开启';
+        if (n > 0) {
+          const liters = Number(data.savings.estimated_water_liters) || 0;
+          const litersText = String(Math.round(liters * 10) / 10);
+          savingsText = `本月因降雨减少 ${n} 次浇水，约省 ${litersText} L 水`;
+        }
         this.setData({
           overview: { ...data, affected_tasks },
           firstRisk,
           riskIcon: firstRisk ? (RISK_ICON[firstRisk.type] || 'sun') : 'drop',
           riskTone: firstRisk && firstRisk.level === 'danger' ? 'red' : 'amber',
+          savingsText,
         });
       } catch (e) {
         // 请求失败静默降级：隐藏横幅
-        this.setData({ overview: null, firstRisk: null });
+        this.setData({ overview: null, firstRisk: null, savingsText: '' });
       }
     },
 
