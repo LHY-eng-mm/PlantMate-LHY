@@ -23,3 +23,4 @@ export function fileUrl(path:string){if(!path)return '';if(/^https?:\/\//.test(p
 export function apiOrigin(){return app().globalData.apiBase}
 export function authHeader(){return app().globalData.token?{Authorization:`Bearer ${app().globalData.token}`}:{}}
 export function hasToken(){return !!app().globalData.token}
+export function uploadImage(path:string,endpoint:string):Promise<any>{return new Promise((resolve,reject)=>{wx.uploadFile({url:app().globalData.apiBase+endpoint,filePath:path,name:'file',header:authHeader(),success:r=>{let data:any={};try{data=JSON.parse(r.data||'{}')}catch(_){data={detail:'服务返回格式异常'}};if(r.statusCode===401&&!endpoint.startsWith('/auth/')){goLogin();reject(data);return}r.statusCode<400?resolve(data):reject(data)},fail:reject})})}

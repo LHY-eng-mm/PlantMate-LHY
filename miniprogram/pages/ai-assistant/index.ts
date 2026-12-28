@@ -1,4 +1,4 @@
-import { ensureLogin, errorMessage, request } from '../../utils/api';
+import { ensureLogin, errorMessage, request, fileUrl, uploadImage } from '../../utils/api';
 import { applySenior } from '../../utils/senior';
 
 const GREETING = '你好，我是 PlantMate 养护小助手，可以问我「黄叶怎么办」「多久浇水」「怎么施肥」等问题。我会结合你的植物档案给出建议。';
@@ -126,14 +126,37 @@ Page({
     wx.chooseMedia({
       count: 1, mediaType: ['image'], sourceType: ['album', 'camera'],
       success: (res) => {
+        if (this.data.sending) return;
         const path = res.tempFiles[0].tempFilePath;
+        const userIndex = this.data.messages.length;
         const messages = [
           ...this.data.messages,
           { role: 'user', image: path, text: '', time: fmtTime() },
-          { role: 'assistant', text: IMAGE_REPLY, source: '', sources: null, time: fmtTime() },
+          { role: 'assistant', typing: true },
         ];
-        this.setData({ messages });
+        this.setData({ messages, sending: true });
         this.scrollTo(messages.length - 1);
+        (async () => {
+          try {
+            await ensureLogin();
+            const uploaded: any = await uploadImage(path, '/me/ai/images');
+            const next = this.data.messages.map((m: any, i: number) => {
+              if (i === userIndex) return { ...m, image: fileUrl(uploaded.image_url), localImage: path };
+              if (i === userIndex + 1) return { role: 'assistant', text: '照片已上传，正在识别生长异常…', source: '', sources: null, jobId: uploaded.job_id, imageUrl: uploaded.image_url, time: fmtTime() };
+              return m;
+            });
+            this.setData({ messages: next });
+            this.scrollTo(next.length - 1);
+          } catch (error) {
+            const next = this.data.messages.map((m: any, i: number) => (i === userIndex + 1
+              ? { role: 'assistant', text: IMAGE_REPLY, source: '', sources: null, time: fmtTime() }
+              : m));
+            this.setData({ messages: next });
+            this.scrollTo(next.length - 1);
+          } finally {
+            this.setData({ sending: false });
+          }
+        })();
       },
     });
   },

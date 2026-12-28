@@ -638,3 +638,17 @@ class TaskAdjustmentOut(BaseModel):
     after_at: datetime
     created_at: datetime
     reverted_at: datetime | None = None
+
+
+class RecognitionImageOut(BaseModel):
+    job_id: int
+    image_url: str
+    status: str = "pending"
+
+
+class RecognitionJobOut(BaseModel):
+    job_id: int
+    status: str
+    image_url: str
+    diagnosis_id: int | None = None
+    created_at: datetime

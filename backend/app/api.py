@@ -12,7 +12,7 @@ from .core.database import SessionLocal, get_db
 from .core.security import create_token, verify_password
 from .dependencies import current_admin, current_user, current_user_optional
 from .models import (AIConversation, AIConversationMessage, AdminUser, CareTask, EnvironmentProfile, GardenPlanItem, GardenPlanScheme, NotificationSetting, PersonalizedCarePlan, PlantCostCatalog, PlantGrowthRecord, PlantPairRule, PlantRecommendationCard,
-                     PlantSpecies, QuestionnaireOption, QuestionnaireQuestion, RecommendationAlgorithmConfig, RecommendationProfile, SavedRecommendation, TaskAdjustment, User, UserPlant)
+                     PlantSpecies, QuestionnaireOption, QuestionnaireQuestion, RecognitionJob, RecommendationAlgorithmConfig, RecommendationProfile, SavedRecommendation, TaskAdjustment, User, UserPlant)
 from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, EnvironmentProfileOut, NotificationSettingIn,
                       NotificationSettingOut, PlantListOut, PlantOut, PlantReminderIn, QuestionnaireIn, RecommendationCard,
                       RecommendationStatusOut, SubscribeAckIn, TaskGroupOut, TaskItem, TaskOut, TaskPostponeIn,
@@ -24,7 +24,7 @@ from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, 
                       GardenPlanGenerateIn, GardenPlanGenerateOut, GardenPlanOut, GardenPlanSummaryOut,
                       GardenPlanApplyOut, GardenPlanApplyStatusOut,
                       PlantCostOut, PlantCostIn, PlantPairRuleOut, PlantPairRuleIn, PlantPairRuleUpdateIn,
-                      CareStatsPlantOut, CareStatsTypeOut, CareStageCountOut, CareStatsOut, NextTaskOut, WeatherFactorOut, TaskAdjustmentOut, TaskAdjustmentBrief, CareSavingsOut)
+                      CareStatsPlantOut, CareStatsTypeOut, CareStageCountOut, CareStatsOut, NextTaskOut, WeatherFactorOut, TaskAdjustmentOut, TaskAdjustmentBrief, CareSavingsOut, RecognitionImageOut, RecognitionJobOut)
 from .services import garden_planner, garden_data, growth_stage, task_planner, weather_factors
 
 router = APIRouter(prefix="/api/v1")
@@ -1930,6 +1930,31 @@ def ask_ai_assistant(data: AskAIIn, user: User = Depends(current_user), db: Sess
     conversation.updated_at = datetime.now()
     db.commit()
     return AskAIOut(answer=answer, source=source, conversation_id=conversation.id, sources=sources, retrieval_count=retrieval_count)
+
+
+@router.post("/me/ai/images", response_model=RecognitionImageOut)
+async def upload_ai_image(file: UploadFile = File(...), user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if file.content_type not in ("image/jpeg", "image/png", "image/jpg"):
+        raise HTTPException(400, "只支持 JPG/PNG 图片")
+    content = await file.read()
+    if len(content) > 5 * 1024 * 1024:
+        raise HTTPException(400, "图片不能超过 5MB")
+    ext = "png" if file.content_type == "image/png" else "jpg"
+    filename = f"diag_{user.id}_{int(datetime.now().timestamp() * 1000)}.{ext}"
+    upload_dir = Path(get_settings().upload_dir) / "diagnosis"
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    (upload_dir / filename).write_bytes(content)
+    job = RecognitionJob(user_id=user.id, image_path=f"/uploads/diagnosis/{filename}", status="pending")
+    db.add(job); db.commit(); db.refresh(job)
+    return RecognitionImageOut(job_id=job.id, image_url=job.image_path, status=job.status)
+
+
+@router.get("/me/ai/recognition/{job_id}", response_model=RecognitionJobOut)
+def get_recognition_job(job_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    job = db.scalar(select(RecognitionJob).where(RecognitionJob.id == job_id, RecognitionJob.user_id == user.id))
+    if not job:
+        raise HTTPException(404, "识别任务不存在")
+    return RecognitionJobOut(job_id=job.id, status=job.status, image_url=job.image_path, diagnosis_id=None, created_at=job.created_at)
 
 
 @router.get("/me/ai/conversations", response_model=list[AIConversationOut])
