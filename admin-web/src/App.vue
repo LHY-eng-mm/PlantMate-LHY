@@ -13,7 +13,7 @@ import{useRoute}from'vue-router';import{DataAnalysis,User,Collection,DocumentChe
         <el-menu-item index="/garden-data"><el-icon><PriceTag/></el-icon><span>花园配置数据</span></el-menu-item>
         <el-menu-item index="/questionnaire"><el-icon><DocumentChecked/></el-icon><span>测评题目管理</span></el-menu-item>
         <el-sub-menu index="/algorithm"><template #title><el-icon><MagicStick/></el-icon><span>推荐算法</span></template><el-menu-item index="/algorithm/parameters"><el-icon><Setting/></el-icon>推荐参数</el-menu-item><el-menu-item index="/algorithm/simulation"><el-icon><Search/></el-icon>模拟试算</el-menu-item></el-sub-menu>
-        <el-sub-menu index="/ai"><template #title><el-icon><ChatDotRound/></el-icon><span>AI 助手</span></template><el-menu-item index="/ai/conversations"><el-icon><ChatDotRound/></el-icon>聊天记录</el-menu-item></el-sub-menu>
+        <el-sub-menu index="/ai"><template #title><el-icon><ChatDotRound/></el-icon><span>AI 助手</span></template><el-menu-item index="/ai/conversations"><el-icon><ChatDotRound/></el-icon>聊天记录</el-menu-item><el-menu-item index="/ai/diagnoses"><el-icon><DocumentChecked/></el-icon>诊断复核</el-menu-item></el-sub-menu>
       </el-menu>
       <div class="sidebar-foot">PlantMate Admin · v1.0</div>
     </el-aside>

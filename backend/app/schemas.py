@@ -1,5 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
@@ -687,3 +688,8 @@ class DiagnosisFollowupOut(BaseModel):
     scheduled_at: datetime
     care_type: str = "checkup"
     created: bool = True
+
+
+class DiagnosisReviewIn(BaseModel):
+    review_status: Literal["approved", "rejected"]
+    review_note: str | None = Field(default=None, max_length=200)

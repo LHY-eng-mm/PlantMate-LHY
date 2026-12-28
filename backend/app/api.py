@@ -11,7 +11,7 @@ from .core.config import get_settings
 from .core.database import SessionLocal, get_db
 from .core.security import create_token, verify_password
 from .dependencies import current_admin, current_user, current_user_optional
-from .models import (AIConversation, AIConversationMessage, AdminUser, CareTask, DiagnosisJob, EnvironmentProfile, GardenPlanItem, GardenPlanScheme, NotificationSetting, PersonalizedCarePlan, PlantCostCatalog, PlantGrowthRecord, PlantPairRule, PlantRecommendationCard,
+from .models import (AIConversation, AIConversationMessage, AdminUser, AuditLog, CareTask, DiagnosisJob, EnvironmentProfile, GardenPlanItem, GardenPlanScheme, NotificationSetting, PersonalizedCarePlan, PlantCostCatalog, PlantGrowthRecord, PlantPairRule, PlantRecommendationCard,
                      PlantSpecies, QuestionnaireOption, QuestionnaireQuestion, RecognitionJob, RecommendationAlgorithmConfig, RecommendationProfile, SavedRecommendation, TaskAdjustment, User, UserPlant)
 from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, EnvironmentProfileOut, NotificationSettingIn,
                       NotificationSettingOut, PlantListOut, PlantOut, PlantReminderIn, QuestionnaireIn, RecommendationCard,
@@ -24,7 +24,7 @@ from .schemas import (AdminLoginIn, AISourceOut, AskAIIn, AskAIOut, DevLoginIn, 
                       GardenPlanGenerateIn, GardenPlanGenerateOut, GardenPlanOut, GardenPlanSummaryOut,
                       GardenPlanApplyOut, GardenPlanApplyStatusOut,
                       PlantCostOut, PlantCostIn, PlantPairRuleOut, PlantPairRuleIn, PlantPairRuleUpdateIn,
-                      CareStatsPlantOut, CareStatsTypeOut, CareStageCountOut, CareStatsOut, NextTaskOut, WeatherFactorOut, TaskAdjustmentOut, TaskAdjustmentBrief, CareSavingsOut, RecognitionImageOut, RecognitionJobOut, DiagnosisIn, DiagnosisOut, DiagnosisCandidateOut, DiagnosisFollowupOut)
+                      CareStatsPlantOut, CareStatsTypeOut, CareStageCountOut, CareStatsOut, NextTaskOut, WeatherFactorOut, TaskAdjustmentOut, TaskAdjustmentBrief, CareSavingsOut, RecognitionImageOut, RecognitionJobOut, DiagnosisIn, DiagnosisOut, DiagnosisCandidateOut, DiagnosisFollowupOut, DiagnosisReviewIn)
 from .services import garden_planner, garden_data, growth_stage, task_planner, weather_factors, vision_diagnosis
 
 router = APIRouter(prefix="/api/v1")
@@ -2361,6 +2361,104 @@ def admin_delete_ai_conversation(conversation_id:int,_:AdminUser=Depends(current
     conversation=db.get(AIConversation,conversation_id)
     if not conversation:raise HTTPException(404,"会话不存在")
     db.execute(delete(AIConversationMessage).where(AIConversationMessage.conversation_id==conversation_id));db.delete(conversation);db.commit();return Response(status_code=204)
+
+
+def _env_summary_text(profile: EnvironmentProfile | None) -> str:
+    """住宅环境摘要（与 build_agent_context 同口径，供管理端详情展示）。"""
+    if not profile:
+        return "未填写住宅环境档案"
+    def env_label(code: str, value: str | None) -> str:
+        if not value:
+            return "未填写"
+        for c, _icon, _t, _d, options in _ENVIRONMENT_QUESTIONS:
+            if c == code:
+                for ov, label in options:
+                    if ov == value:
+                        return label
+        return "未填写"
+    garden = f"{profile.garden_area_sqm}㎡" if profile.garden_area_sqm is not None else "未填写"
+    return (
+        f"{env_label('floor_level', profile.floor_level)}；朝向：{env_label('orientation', profile.orientation)}；"
+        f"风况：{env_label('wind_exposure', profile.wind_exposure)}；护栏：{env_label('railing_safety', profile.railing_safety)}；"
+        f"花园面积：{garden}"
+    )
+
+
+@router.get("/admin/ai/diagnoses")
+def admin_ai_diagnoses(review_status:str="all",severity:str="all",q:str|None=Query(None),page:int=Query(1,ge=1),page_size:int=Query(20,ge=1,le=100),_:AdminUser=Depends(current_admin),db:Session=Depends(get_db)):
+    stmt=select(DiagnosisJob,User).join(User,User.id==DiagnosisJob.user_id).outerjoin(UserPlant,UserPlant.id==DiagnosisJob.user_plant_id).outerjoin(PlantSpecies,PlantSpecies.id==UserPlant.species_id)
+    if q and q.strip():
+        stmt=stmt.where(User.nickname.like(f"%{q.strip()}%"))
+    if severity in {"low","medium","high","attention"}:
+        stmt=stmt.where(DiagnosisJob.severity==severity)
+    if review_status in {"pending","approved","rejected","not_required"}:
+        stmt=stmt.where(DiagnosisJob.review_status==review_status)
+    total=len(list(db.execute(stmt).all()))
+    rows=list(db.execute(stmt.order_by(DiagnosisJob.created_at.desc(),DiagnosisJob.id.desc()).offset((page-1)*page_size).limit(page_size)).all())
+    items=[]
+    for row,user in rows:
+        plant=db.get(UserPlant,row.user_plant_id) if row.user_plant_id else None
+        species=db.get(PlantSpecies,plant.species_id) if plant and plant.species_id else None
+        result=row.result if isinstance(row.result,dict) else {}
+        cands=result.get("candidates") if isinstance(result.get("candidates"),list) else []
+        items.append({
+            "id":row.id,"user_id":row.user_id,"nickname":user.nickname,"avatar_url":user.avatar_url,
+            "user_plant_id":row.user_plant_id,"plant_nickname":plant.nickname if plant else None,
+            "species_name":species.common_name if species else None,
+            "status":row.status,"severity":row.severity,
+            "confidence":float(row.confidence) if row.confidence is not None else None,
+            "review_status":row.review_status,"review_note":row.review_note,
+            "top_candidate":(cands[0].get("name") if cands and isinstance(cands[0],dict) else ""),
+            "candidate_count":len(cands),
+            "created_at":row.created_at,"reviewed_at":row.reviewed_at,
+        })
+    pending_count=len(list(db.scalars(select(DiagnosisJob).where(DiagnosisJob.status=="succeeded",DiagnosisJob.review_status=="pending")).all()))
+    return {"items":items,"total":total,"page":page,"page_size":page_size,"pending_count":pending_count}
+
+
+@router.get("/admin/ai/diagnoses/{diagnosis_id}")
+def admin_ai_diagnosis_detail(diagnosis_id:int,_:AdminUser=Depends(current_admin),db:Session=Depends(get_db)):
+    row=db.get(DiagnosisJob,diagnosis_id)
+    if not row:raise HTTPException(404,"诊断记录不存在")
+    user=db.get(User,row.user_id)
+    plant=db.get(UserPlant,row.user_plant_id) if row.user_plant_id else None
+    species=db.get(PlantSpecies,plant.species_id) if plant and plant.species_id else None
+    profile=db.scalar(select(EnvironmentProfile).where(EnvironmentProfile.user_id==row.user_id))
+    recog=db.get(RecognitionJob,row.recognition_job_id) if row.recognition_job_id else None
+    reviewer=db.get(AdminUser,row.reviewed_by) if row.reviewed_by else None
+    result=row.result if isinstance(row.result,dict) else {}
+    cands=result.get("candidates") if isinstance(result.get("candidates"),list) else []
+    return {
+        "id":row.id,"user_id":row.user_id,"nickname":user.nickname if user else "","avatar_url":user.avatar_url if user else None,
+        "created_at":row.created_at,"status":row.status,"review_status":row.review_status,"review_note":row.review_note,
+        "reviewed_at":row.reviewed_at,"reviewed_by":row.reviewed_by,
+        "reviewed_by_name":reviewer.display_name if reviewer else None,
+        "severity":row.severity,"confidence":float(row.confidence) if row.confidence is not None else None,
+        "symptoms":row.symptoms if isinstance(row.symptoms,list) else [],
+        "candidates":cands,"care_advice":result.get("care_advice",""),
+        "need_review":bool(result.get("need_review",False)),
+        "recognition_job_id":row.recognition_job_id,"followup_task_id":row.followup_task_id,
+        "image_url":recog.image_path if recog else None,
+        "user_plant":{"id":plant.id,"nickname":plant.nickname,"location_name":plant.location_name,"species_name":species.common_name if species else None,"growth_stage":plant.growth_stage} if plant else None,
+        "environment":_env_summary_text(profile),
+    }
+
+
+@router.put("/admin/ai/diagnoses/{diagnosis_id}/review")
+def admin_review_diagnosis(diagnosis_id:int,data:DiagnosisReviewIn,admin:AdminUser=Depends(current_admin),db:Session=Depends(get_db)):
+    row=db.get(DiagnosisJob,diagnosis_id)
+    if not row:raise HTTPException(404,"诊断记录不存在")
+    if row.status!="succeeded":raise HTTPException(400,"该诊断未成功完成，无法复核")
+    note=(data.review_note or "").strip() or None
+    old={"review_status":row.review_status,"review_note":row.review_note}
+    row.review_status=data.review_status
+    row.review_note=note
+    row.reviewed_by=admin.id
+    row.reviewed_at=datetime.now()
+    new={"review_status":row.review_status,"review_note":row.review_note}
+    db.add(AuditLog(admin_user_id=admin.id,action="diagnosis_review",object_type="diagnosis_job",object_id=str(row.id),before_data=old,after_data=new))
+    db.commit();db.refresh(row)
+    return {"diagnosis_id":row.id,"review_status":row.review_status,"review_note":row.review_note,"reviewed_by":row.reviewed_by,"reviewed_by_name":admin.display_name,"reviewed_at":row.reviewed_at}
 
 @router.get("/admin/questionnaire/questions")
 def admin_questions(_: AdminUser=Depends(current_admin),db:Session=Depends(get_db)):
