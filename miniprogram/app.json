@@ -17,6 +17,7 @@
     "pages/edit-profile/index",
     "pages/profile/index"
   ],
+  "lazyCodeLoading": "requiredComponents",
   "usingComponents": {
     "pm-state": "/components/pm-state/index",
     "pm-skeleton": "/components/pm-skeleton/index",
